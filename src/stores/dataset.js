@@ -83,6 +83,17 @@ export const useDatasetStore = defineStore('dataset', {
       this._markDirty()
     },
 
+    // ── body weights ──
+    upsertBodyWeight(date, grams) {
+      upsertStamped(this.data.body_weights, (b) => b.date === date, { date, grams }, Date.now())
+      this._markDirty()
+    },
+    deleteBodyWeight(date) {
+      this.data.body_weights = this.data.body_weights.filter((b) => b.date !== date)
+      recordTombstone(this.data.tombstones, ENTITY.BODY_WEIGHT, date, Date.now())
+      this._markDirty()
+    },
+
     // ── workout templates ──
     upsertWorkoutTemplate(template) {
       upsertStamped(

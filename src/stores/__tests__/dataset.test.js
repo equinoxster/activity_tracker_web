@@ -89,4 +89,24 @@ describe('dataset store', () => {
   it('nameKey matches the contract normalization', () => {
     expect(nameKey(' Push Up ')).toBe('push up')
   })
+
+  it('stamps body-weight upserts and overwrites the same date', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(1720000000000)
+    store.upsertBodyWeight('2026-07-10', 84600)
+    store.upsertBodyWeight('2026-07-10', 85000)
+    expect(store.data.body_weights).toHaveLength(1)
+    expect(store.data.body_weights[0]).toEqual({ date: '2026-07-10', grams: 85000, updated_at: 1720000000000 })
+    expect(store.dirty).toBe(true)
+  })
+
+  it('tombstones body-weight deletes by raw date key', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(42)
+    store.upsertBodyWeight('2026-07-10', 84600)
+    store.deleteBodyWeight('2026-07-10')
+    expect(store.data.body_weights).toHaveLength(0)
+    expect(store.data.tombstones).toEqual([{ entity: 'body_weight', key: '2026-07-10', deleted_at: 42 }])
+  })
+
 })

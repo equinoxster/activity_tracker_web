@@ -9,6 +9,7 @@ export const ENTITY = {
   HIIT_WORKOUT: 'hiit_workout',
   REGIME_TEMPLATE: 'regime_template',
   ACTIVE_REGIME: 'active_regime',
+  BODY_WEIGHT: 'body_weight',
 }
 
 export const nameKey = (name) => name.trim().toLowerCase()
@@ -24,6 +25,7 @@ export function emptyDataset() {
     hiit_workouts: [],
     regime_templates: [],
     active_regime: null,
+    body_weights: [],
     tombstones: [],
   }
 }

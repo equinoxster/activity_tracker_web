@@ -111,3 +111,11 @@ export function hiitWorkRest(hiitWorkouts, sinceMs, nowMs) {
     rest: weeks.map((k) => Math.round((rest.get(k) || 0) / 60)),
   }
 }
+
+/** Body weight over time: sorted [timestampMs, grams] pairs for a time-axis line. */
+export function bodyWeightSeries(bodyWeights, sinceMs) {
+  return bodyWeights
+    .map((b) => [Date.parse(b.date), b.grams])
+    .filter(([t]) => Number.isFinite(t) && (!sinceMs || t >= sinceMs))
+    .sort((a, b) => a[0] - b[0])
+}
