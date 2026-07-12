@@ -9,17 +9,36 @@ import {
   recordTombstone,
   upsertStamped,
 } from '../sync/contract'
+import type {
+  BloodPressureSlot,
+  Dataset,
+  HiitTemplate,
+  Move,
+  RegimeTemplate,
+  RunWorkout,
+  Unstamped,
+  Workout,
+  WorkoutTemplate,
+} from '../types'
 
 const PUSH_DEBOUNCE_MS = 2000
 
 // Kept outside Pinia state: a reactive proxy around a Timeout breaks clearTimeout.
-let pushTimer = null
+let pushTimer: ReturnType<typeof setTimeout> | null = null
+
+interface DatasetState {
+  data: Dataset
+  loaded: boolean
+  dirty: boolean
+  syncing: boolean
+  error: string
+}
 
 // The webapp is a sync client: it holds the full dataset, stamps updated_at on
 // every mutation, records tombstones for deletions, and pushes the whole
 // document (the server merges LWW). No per-entity endpoints exist.
 export const useDatasetStore = defineStore('dataset', {
-  state: () => ({
+  state: (): DatasetState => ({
     data: emptyDataset(),
     loaded: false,
     dirty: false,
@@ -31,12 +50,12 @@ export const useDatasetStore = defineStore('dataset', {
       this.syncing = true
       this.error = ''
       try {
-        const { data } = await api.get('/api/sync')
+        const { data } = await api.get<Dataset>('/api/sync')
         this.data = { ...emptyDataset(), ...data }
         this.loaded = true
         this.dirty = false
       } catch (e) {
-        this.error = `Load failed: ${e.message}`
+        this.error = `Load failed: ${(e as Error).message}`
       } finally {
         this.syncing = false
       }
@@ -51,11 +70,11 @@ export const useDatasetStore = defineStore('dataset', {
       this.error = ''
       try {
         await api.post('/api/sync', this.data)
-        const { data } = await api.get('/api/sync')
+        const { data } = await api.get<Dataset>('/api/sync')
         this.data = { ...emptyDataset(), ...data }
         this.dirty = false
       } catch (e) {
-        this.error = `Sync failed: ${e.message}`
+        this.error = `Sync failed: ${(e as Error).message}`
       } finally {
         this.syncing = false
       }
@@ -72,11 +91,11 @@ export const useDatasetStore = defineStore('dataset', {
     },
 
     // ── moves ──
-    upsertMove(move) {
+    upsertMove(move: Unstamped<Move>) {
       upsertStamped(this.data.moves, (m) => nameKey(m.name) === nameKey(move.name), move, Date.now())
       this._markDirty()
     },
-    deleteMove(name) {
+    deleteMove(name: string) {
       const key = nameKey(name)
       this.data.moves = this.data.moves.filter((m) => nameKey(m.name) !== key)
       recordTombstone(this.data.tombstones, ENTITY.MOVE, key, Date.now())
@@ -84,37 +103,43 @@ export const useDatasetStore = defineStore('dataset', {
     },
 
     // ── run workouts ──
-    updateRunWorkout(startedAt, patch) {
+    updateRunWorkout(startedAt: number, patch: Partial<RunWorkout>) {
       const idx = this.data.run_workouts.findIndex((w) => w.started_at === startedAt)
       if (idx < 0) return
       this.data.run_workouts.splice(idx, 1, { ...this.data.run_workouts[idx], ...patch, updated_at: Date.now() })
       this._markDirty()
     },
-    deleteRunWorkout(startedAt) {
+    deleteRunWorkout(startedAt: number) {
       this.data.run_workouts = this.data.run_workouts.filter((w) => w.started_at !== startedAt)
       recordTombstone(this.data.tombstones, ENTITY.RUN_WORKOUT, startedAtKey(startedAt), Date.now())
       this._markDirty()
     },
 
     // ── body weights ──
-    upsertBodyWeight(date, grams) {
+    upsertBodyWeight(date: string, grams: number) {
       upsertStamped(this.data.body_weights, (b) => b.date === date, { date, grams }, Date.now())
       this._markDirty()
     },
-    deleteBodyWeight(date) {
+    deleteBodyWeight(date: string) {
       this.data.body_weights = this.data.body_weights.filter((b) => b.date !== date)
       recordTombstone(this.data.tombstones, ENTITY.BODY_WEIGHT, date, Date.now())
       this._markDirty()
     },
 
     // ── profile (height) ──
-    setProfileHeight(heightCm) {
+    setProfileHeight(heightCm: number | null) {
       this.data.profile = { height_cm: heightCm, updated_at: Date.now() }
       this._markDirty()
     },
 
     // ── blood pressures ──
-    upsertBloodPressure(date, slot, systolic, diastolic, pulse) {
+    upsertBloodPressure(
+      date: string,
+      slot: BloodPressureSlot,
+      systolic: number,
+      diastolic: number,
+      pulse?: number | null,
+    ) {
       upsertStamped(
         this.data.blood_pressures,
         (b) => b.date === date && b.slot === slot,
@@ -123,7 +148,7 @@ export const useDatasetStore = defineStore('dataset', {
       )
       this._markDirty()
     },
-    deleteBloodPressure(date, slot) {
+    deleteBloodPressure(date: string, slot: BloodPressureSlot) {
       this.data.blood_pressures = this.data.blood_pressures.filter(
         (b) => !(b.date === date && b.slot === slot),
       )
@@ -132,7 +157,7 @@ export const useDatasetStore = defineStore('dataset', {
     },
 
     // ── workout templates ──
-    upsertWorkoutTemplate(template) {
+    upsertWorkoutTemplate(template: Unstamped<WorkoutTemplate>) {
       upsertStamped(
         this.data.workout_templates,
         (t) => nameKey(t.name) === nameKey(template.name),
@@ -141,7 +166,7 @@ export const useDatasetStore = defineStore('dataset', {
       )
       this._markDirty()
     },
-    deleteWorkoutTemplate(name) {
+    deleteWorkoutTemplate(name: string) {
       const key = nameKey(name)
       this.data.workout_templates = this.data.workout_templates.filter((t) => nameKey(t.name) !== key)
       recordTombstone(this.data.tombstones, ENTITY.WORKOUT_TEMPLATE, key, Date.now())
@@ -149,7 +174,7 @@ export const useDatasetStore = defineStore('dataset', {
     },
 
     // ── HIIT templates ──
-    upsertHiitTemplate(template) {
+    upsertHiitTemplate(template: Unstamped<HiitTemplate>) {
       upsertStamped(
         this.data.hiit_templates,
         (t) => nameKey(t.name) === nameKey(template.name),
@@ -158,7 +183,7 @@ export const useDatasetStore = defineStore('dataset', {
       )
       this._markDirty()
     },
-    deleteHiitTemplate(name) {
+    deleteHiitTemplate(name: string) {
       const key = nameKey(name)
       this.data.hiit_templates = this.data.hiit_templates.filter((t) => nameKey(t.name) !== key)
       recordTombstone(this.data.tombstones, ENTITY.HIIT_TEMPLATE, key, Date.now())
@@ -166,25 +191,25 @@ export const useDatasetStore = defineStore('dataset', {
     },
 
     // ── workouts ──
-    updateWorkout(startedAt, patch) {
+    updateWorkout(startedAt: number, patch: Partial<Workout>) {
       const idx = this.data.workouts.findIndex((w) => w.started_at === startedAt)
       if (idx < 0) return
       this.data.workouts.splice(idx, 1, { ...this.data.workouts[idx], ...patch, updated_at: Date.now() })
       this._markDirty()
     },
-    deleteWorkout(startedAt) {
+    deleteWorkout(startedAt: number) {
       this.data.workouts = this.data.workouts.filter((w) => w.started_at !== startedAt)
       recordTombstone(this.data.tombstones, ENTITY.WORKOUT, startedAtKey(startedAt), Date.now())
       this._markDirty()
     },
-    deleteHiitWorkout(startedAt) {
+    deleteHiitWorkout(startedAt: number) {
       this.data.hiit_workouts = this.data.hiit_workouts.filter((w) => w.started_at !== startedAt)
       recordTombstone(this.data.tombstones, ENTITY.HIIT_WORKOUT, startedAtKey(startedAt), Date.now())
       this._markDirty()
     },
 
     // ── regime templates ──
-    upsertRegimeTemplate(template) {
+    upsertRegimeTemplate(template: Unstamped<RegimeTemplate>) {
       upsertStamped(
         this.data.regime_templates,
         (t) => nameKey(t.name) === nameKey(template.name),
@@ -193,7 +218,7 @@ export const useDatasetStore = defineStore('dataset', {
       )
       this._markDirty()
     },
-    deleteRegimeTemplate(name) {
+    deleteRegimeTemplate(name: string) {
       const key = nameKey(name)
       this.data.regime_templates = this.data.regime_templates.filter((t) => nameKey(t.name) !== key)
       recordTombstone(this.data.tombstones, ENTITY.REGIME_TEMPLATE, key, Date.now())

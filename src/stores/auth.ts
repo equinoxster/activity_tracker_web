@@ -1,6 +1,12 @@
 import { defineStore } from 'pinia'
 import { api, TOKEN_KEY, USERNAME_KEY, ROLE_KEY } from '../api'
 
+interface LoginResponse {
+  token: string
+  username: string
+  role: string
+}
+
 export const useAuthStore = defineStore('auth', {
   state: () => ({
     token: localStorage.getItem(TOKEN_KEY) || '',
@@ -12,8 +18,8 @@ export const useAuthStore = defineStore('auth', {
     isAdmin: (s) => s.role === 'admin',
   },
   actions: {
-    async login(username, password) {
-      const { data } = await api.post('/api/auth/login', { username, password })
+    async login(username: string, password: string) {
+      const { data } = await api.post<LoginResponse>('/api/auth/login', { username, password })
       this.token = data.token
       this.username = data.username
       this.role = data.role
