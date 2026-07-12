@@ -31,6 +31,16 @@ import {
   runMilestones,
   treadmillShare,
   paceZones,
+  rollingWeight,
+  weightSlopePerWeek,
+  indexedPair,
+  isoWeekKey,
+  bpWeekly,
+  bpNormalShare,
+  bpPulseSeries,
+  bmiTrend,
+  weeklyActivityMinutes,
+  yearInNumbers,
 } from '../statsCalc'
 
 const DAY = 86400000
@@ -527,5 +537,195 @@ describe('run stats', () => {
     expect(zones[2].minutes).toBeCloseTo(400 / 60, 5)
     expect(zones[3].minutes).toBeCloseTo(500 / 60, 5)
     expect(paceZones([], null).every((z) => z.minutes === 0)).toBe(true)
+  })
+})
+
+describe('rollingWeight', () => {
+  it('averages entries in the trailing window, boundary exclusive', () => {
+    const weights = [
+      { date: '2026-07-01', grams: 80000 },
+      { date: '2026-07-02', grams: 82000 },
+      { date: '2026-07-08', grams: 84000 }, // 7 days after the 1st → 1st drops out
+    ]
+    const series = rollingWeight(weights)
+    expect(series.length).toBe(3)
+    expect(series[0][1]).toBe(80000)
+    expect(series[1][1]).toBe(81000)
+    expect(series[2][1]).toBe(83000)
+  })
+
+  it('handles a single entry and empty input', () => {
+    expect(rollingWeight([{ date: '2026-07-01', grams: 80000 }])).toEqual([
+      [Date.parse('2026-07-01'), 80000],
+    ])
+    expect(rollingWeight([])).toEqual([])
+  })
+})
+
+describe('weightSlopePerWeek', () => {
+  const now = Date.parse('2026-07-15T12:00:00')
+
+  it('fits a least-squares slope in grams per week', () => {
+    const weights = [
+      { date: '2026-07-01', grams: 80000 },
+      { date: '2026-07-08', grams: 81000 },
+      { date: '2026-07-15', grams: 82000 },
+    ]
+    expect(weightSlopePerWeek(weights, now)).toBeCloseTo(1000, 3)
+  })
+
+  it('is zero for a flat series and null when underdetermined', () => {
+    const flat = [
+      { date: '2026-07-01', grams: 80000 },
+      { date: '2026-07-08', grams: 80000 },
+    ]
+    expect(weightSlopePerWeek(flat, now)).toBeCloseTo(0, 6)
+    expect(weightSlopePerWeek([{ date: '2026-07-01', grams: 80000 }], now)).toBeNull()
+    expect(weightSlopePerWeek([], now)).toBeNull()
+    // only one entry inside the 28-day window
+    const stale = [
+      { date: '2026-01-01', grams: 90000 },
+      { date: '2026-07-01', grams: 80000 },
+    ]
+    expect(weightSlopePerWeek(stale, now)).toBeNull()
+  })
+})
+
+describe('indexedPair', () => {
+  const t = (d: string) => Date.parse(d)
+
+  it('indexes both series to 100 at the start of the overlap', () => {
+    const weight: Array<[number, number]> = [
+      [t('2026-07-01'), 80000],
+      [t('2026-07-05'), 82000],
+      [t('2026-07-09'), 82000],
+    ]
+    const waist: Array<[number, number]> = [
+      [t('2026-07-05'), 900],
+      [t('2026-07-09'), 891],
+    ]
+    const pair = indexedPair(weight, waist)
+    expect(pair).not.toBeNull()
+    expect(pair!.a.map(([, v]) => v)).toEqual([100, 100])
+    expect(pair!.b[0][1]).toBeCloseTo(100, 5)
+    expect(pair!.b[1][1]).toBeCloseTo(99, 5)
+    expect(pair!.a[0][0]).toBe(t('2026-07-05'))
+  })
+
+  it('returns null when either side has fewer than 2 overlap points', () => {
+    expect(indexedPair([], [])).toBeNull()
+    expect(
+      indexedPair(
+        [[t('2026-07-01'), 80000], [t('2026-07-02'), 80500]],
+        [[t('2026-07-02'), 900]],
+      ),
+    ).toBeNull()
+  })
+})
+
+describe('isoWeekKey', () => {
+  it('matches ISO-8601 week numbering at year edges', () => {
+    expect(isoWeekKey('2026-01-01')).toBe('2026-W01')
+    expect(isoWeekKey('2025-12-29')).toBe('2026-W01')
+    expect(isoWeekKey('2026-07-12')).toBe('2026-W28')
+    expect(isoWeekKey('2027-01-01')).toBe('2026-W53')
+    expect(isoWeekKey('garbage')).toBeNull()
+  })
+})
+
+describe('blood pressure analytics', () => {
+  const readings = [
+    { date: '2026-07-06', slot: 'morning', systolic: 128, diastolic: 82, pulse: 65 },
+    { date: '2026-07-07', slot: 'morning', systolic: 126, diastolic: 80, pulse: null },
+    { date: '2026-07-07', slot: 'evening', systolic: 124, diastolic: 80, pulse: 70 },
+    { date: '2026-06-30', slot: 'evening', systolic: 131, diastolic: 85, pulse: null },
+  ]
+
+  it('averages readings per ISO week and slot, newest week first', () => {
+    const rows = bpWeekly(readings)
+    expect(rows.length).toBe(2)
+    expect(rows[0].week).toBe('2026-W28')
+    expect(rows[0].amSys).toBe(127)
+    expect(rows[0].amDia).toBe(81)
+    expect(rows[0].amPulse).toBe(65)
+    expect(rows[0].pmSys).toBe(124)
+    expect(rows[0].pmDia).toBe(80)
+    expect(rows[0].pmPulse).toBe(70)
+    expect(rows[0].n).toBe(3)
+    expect(rows[1].week).toBe('2026-W27')
+    expect(rows[1].amSys).toBeNull()
+    expect(rows[1].pmSys).toBe(131)
+    expect(bpWeekly([])).toEqual([])
+  })
+
+  it('computes the normal-band share (sys < 130 and dia < 85)', () => {
+    expect(bpNormalShare(readings)).toBeCloseTo(75, 5)
+    expect(bpNormalShare([])).toBeNull()
+  })
+
+  it('exposes a per-reading pulse series aligned with the BP chart order', () => {
+    const s = bpPulseSeries(readings)
+    expect(s.labels.length).toBe(4)
+    expect(s.pulse).toEqual([null, 65, null, 70])
+  })
+})
+
+describe('bmiTrend', () => {
+  it('maps the weight series through the BMI formula when height is set', () => {
+    const series = bmiTrend([{ date: '2026-07-01', grams: 80000 }], 180)
+    expect(series.length).toBe(1)
+    expect(series[0][1]).toBeCloseTo(24.7, 5)
+    expect(bmiTrend([{ date: '2026-07-01', grams: 80000 }], null)).toEqual([])
+    expect(bmiTrend([], 180)).toEqual([])
+  })
+})
+
+describe('weeklyActivityMinutes', () => {
+  it('stacks strength, HIIT and run minutes per week', () => {
+    const res = weeklyActivityMinutes(
+      [{ started_at: at(0), duration_seconds: 3600 }],
+      [{ started_at: at(1), duration_seconds: 1800 }],
+      [{ started_at: at(1), duration_s: 1200 }],
+      at(0),
+      at(1),
+    )
+    expect(res.labels.length).toBe(1)
+    expect(res.strength).toEqual([60])
+    expect(res.hiit).toEqual([30])
+    expect(res.run).toEqual([20])
+    expect(weeklyActivityMinutes([], [], [], null, at(0))).toEqual({
+      labels: [],
+      strength: [],
+      hiit: [],
+      run: [],
+    })
+  })
+})
+
+describe('yearInNumbers', () => {
+  it('summarises the current calendar year', () => {
+    const w2025 = { ...workout(Date.parse('2025-06-01T12:00:00'), [{ reps: 10, weight: 200 }]), duration_seconds: 3600 }
+    const w2026 = { ...workout(at(0), [{ reps: 10, weight: 210 }]), duration_seconds: 3600 }
+    const summary = yearInNumbers(
+      [w2025, w2026],
+      [{ started_at: at(1), duration_seconds: 1800 }],
+      [{ started_at: at(2), activity_type: 'running', distance_m: 5000, duration_s: 1500 }],
+      at(10),
+    )
+    expect(summary.year).toBe(2026)
+    expect(summary.strengthSessions).toBe(1)
+    expect(summary.hiitSessions).toBe(1)
+    expect(summary.runSessions).toBe(1)
+    expect(summary.totalHours).toBeCloseTo(1.9, 5)
+    expect(summary.tonnage).toBe(2100)
+    expect(summary.runKm).toBeCloseTo(5, 5)
+    expect(summary.prCount).toBe(2) // 2026 weight + e1RM PRs beat the 2025 marks
+  })
+
+  it('zeroes out on an empty dataset', () => {
+    const summary = yearInNumbers([], [], [], at(0))
+    expect(summary.strengthSessions + summary.hiitSessions + summary.runSessions).toBe(0)
+    expect(summary.tonnage).toBe(0)
+    expect(summary.prCount).toBe(0)
   })
 })

@@ -745,3 +745,242 @@ export function paceZones(runs: RunLike[], sinceMs: number | null): Array<{ labe
   }
   return PACE_ZONE_LABELS.map((label, i) => ({ label, minutes: minutes[i] }))
 }
+
+// ── body analytics ──────────────────────────────────────────────────────────
+
+type WeightEntry = { date: string; grams: number }
+
+const weightPoints = (weights: WeightEntry[]): Array<[number, number]> =>
+  weights
+    .map((b): [number, number] => [Date.parse(b.date), b.grams])
+    .filter(([t]) => Number.isFinite(t))
+    .sort((a, b) => a[0] - b[0])
+
+/**
+ * Trailing mean over [windowDays] at each entry date (window end-inclusive,
+ * start-exclusive — mirrors StatsMath.rollingMean).
+ */
+export function rollingWeight(weights: WeightEntry[], windowDays = 7): Array<[number, number]> {
+  const points = weightPoints(weights)
+  const window = windowDays * DAY_MS
+  return points.map(([end]) => {
+    const inWindow = points.filter(([t]) => t > end - window && t <= end)
+    return [end, inWindow.reduce((a, [, v]) => a + v, 0) / inWindow.length]
+  })
+}
+
+/**
+ * Least-squares slope of the weight series over the trailing [windowDays],
+ * in grams per week; null when fewer than two entries fall in the window.
+ */
+export function weightSlopePerWeek(weights: WeightEntry[], nowMs: number, windowDays = 28): number | null {
+  const cutoff = nowMs - windowDays * DAY_MS
+  const recent = weightPoints(weights).filter(([t]) => t >= cutoff)
+  if (recent.length < 2) return null
+  const n = recent.length
+  const meanX = recent.reduce((a, [t]) => a + t, 0) / n
+  const meanY = recent.reduce((a, [, v]) => a + v, 0) / n
+  const denom = recent.reduce((a, [t]) => a + (t - meanX) * (t - meanX), 0)
+  if (denom === 0) return null
+  const slopePerMs = recent.reduce((a, [t, v]) => a + (t - meanX) * (v - meanY), 0) / denom
+  return slopePerMs * 7 * DAY_MS
+}
+
+/**
+ * Two series indexed to 100 at the start of their common date range (no dual
+ * axes); null unless both have ≥ 2 points from the overlap start onward.
+ */
+export function indexedPair(
+  a: Array<[number, number]>,
+  b: Array<[number, number]>,
+): { a: Array<[number, number]>; b: Array<[number, number]> } | null {
+  if (!a.length || !b.length) return null
+  const overlapStart = Math.max(a[0][0], b[0][0])
+  const aWindow = a.filter(([t]) => t >= overlapStart)
+  const bWindow = b.filter(([t]) => t >= overlapStart)
+  if (aWindow.length < 2 || bWindow.length < 2) return null
+  const aBase = aWindow[0][1]
+  const bBase = bWindow[0][1]
+  if (aBase <= 0 || bBase <= 0) return null
+  const index = (points: Array<[number, number]>, base: number): Array<[number, number]> =>
+    points.map(([t, v]) => [t, (v / base) * 100])
+  return { a: index(aWindow, aBase), b: index(bWindow, bBase) }
+}
+
+/** ISO-8601 week key like "2026-W28" for a yyyy-mm-dd date; null when unparseable. */
+export function isoWeekKey(date: string): string | null {
+  const t = Date.parse(date)
+  if (!Number.isFinite(t)) return null
+  const d = new Date(t)
+  d.setUTCDate(d.getUTCDate() + 3 - ((d.getUTCDay() + 6) % 7)) // shift to the ISO-week Thursday
+  const isoYear = d.getUTCFullYear()
+  const yearStart = Date.UTC(isoYear, 0, 1)
+  const week = Math.ceil(((d.getTime() - yearStart) / DAY_MS + 1) / 7)
+  return `${isoYear}-W${String(week).padStart(2, '0')}`
+}
+
+export interface BpReading {
+  date: string
+  slot: string
+  systolic: number
+  diastolic: number
+  pulse: number | null
+}
+
+export interface BpWeekRow {
+  week: string
+  weekStartMs: number
+  amSys: number | null
+  amDia: number | null
+  amPulse: number | null
+  pmSys: number | null
+  pmDia: number | null
+  pmPulse: number | null
+  n: number
+}
+
+const mean = (values: number[]): number | null =>
+  values.length ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null
+
+/** Weekly AM/PM mean systolic/diastolic (and pulse where present), newest week first. */
+export function bpWeekly(readings: BpReading[]): BpWeekRow[] {
+  const byWeek = new Map<string, { weekStartMs: number; rows: BpReading[] }>()
+  for (const r of readings) {
+    const week = isoWeekKey(r.date)
+    const t = Date.parse(r.date)
+    if (!week || !Number.isFinite(t)) continue
+    const monday = t - ((new Date(t).getUTCDay() + 6) % 7) * DAY_MS
+    const bucket = byWeek.get(week) || { weekStartMs: monday, rows: [] }
+    bucket.weekStartMs = Math.min(bucket.weekStartMs, monday)
+    bucket.rows.push(r)
+    byWeek.set(week, bucket)
+  }
+  return [...byWeek.entries()]
+    .map(([week, { weekStartMs, rows }]): BpWeekRow => {
+      const am = rows.filter((r) => r.slot === 'morning')
+      const pm = rows.filter((r) => r.slot === 'evening')
+      const pulses = (slot: BpReading[]) => slot.map((r) => r.pulse).filter((p): p is number => p !== null)
+      return {
+        week,
+        weekStartMs,
+        amSys: mean(am.map((r) => r.systolic)),
+        amDia: mean(am.map((r) => r.diastolic)),
+        amPulse: mean(pulses(am)),
+        pmSys: mean(pm.map((r) => r.systolic)),
+        pmDia: mean(pm.map((r) => r.diastolic)),
+        pmPulse: mean(pulses(pm)),
+        n: rows.length,
+      }
+    })
+    .sort((a, b) => b.weekStartMs - a.weekStartMs)
+}
+
+/** Percent of readings with systolic < 130 AND diastolic < 85; null when empty. */
+export function bpNormalShare(readings: Array<Pick<BpReading, 'systolic' | 'diastolic'>>): number | null {
+  if (!readings.length) return null
+  const normal = readings.filter((r) => r.systolic < 130 && r.diastolic < 85).length
+  return (normal / readings.length) * 100
+}
+
+/** Per-reading pulse values in the same order as bloodPressureSeries. */
+export function bpPulseSeries(readings: BpReading[]): { labels: string[]; pulse: Array<number | null> } {
+  const slotOrder = (slot: string) => (slot === 'morning' ? 0 : 1)
+  const rows = readings
+    .filter((r) => Number.isFinite(Date.parse(r.date)))
+    .sort((a, b) => a.date.localeCompare(b.date) || slotOrder(a.slot) - slotOrder(b.slot))
+  return {
+    labels: rows.map((r) => `${r.date} ${r.slot === 'morning' ? 'am' : 'pm'}`),
+    pulse: rows.map((r) => r.pulse),
+  }
+}
+
+/** BMI over the weight series (1 decimal); empty when height is unset. */
+export function bmiTrend(weights: WeightEntry[], heightCm: number | null): Array<[number, number]> {
+  if (!heightCm || heightCm <= 0) return []
+  const meters = heightCm / 100
+  return weightPoints(weights).map(([t, grams]) => [t, +(grams / 1000 / (meters * meters)).toFixed(1)])
+}
+
+// ── cross-domain ────────────────────────────────────────────────────────────
+
+export interface WeeklyActivityMinutes {
+  labels: string[]
+  strength: number[]
+  hiit: number[]
+  run: number[]
+}
+
+/** Minutes of strength / HIIT / run activity per week (stacked series). */
+export function weeklyActivityMinutes(
+  workouts: Array<SessionTime & { duration_seconds: number }>,
+  hiitWorkouts: Array<SessionTime & { duration_seconds: number }>,
+  runWorkouts: Array<SessionTime & { duration_s: number }>,
+  sinceMs: number | null,
+  nowMs: number,
+): WeeklyActivityMinutes {
+  const sessions = [
+    ...workouts.map((w) => ({ t: w.started_at, kind: 'strength' as const, s: w.duration_seconds || 0 })),
+    ...hiitWorkouts.map((w) => ({ t: w.started_at, kind: 'hiit' as const, s: w.duration_seconds || 0 })),
+    ...runWorkouts.map((w) => ({ t: w.started_at, kind: 'run' as const, s: w.duration_s || 0 })),
+  ].filter((x) => inRange(x.t, sinceMs))
+  if (!sessions.length) return { labels: [], strength: [], hiit: [], run: [] }
+  const sums = { strength: new Map<number, number>(), hiit: new Map<number, number>(), run: new Map<number, number>() }
+  for (const x of sessions) {
+    const key = weekStart(x.t)
+    sums[x.kind].set(key, (sums[x.kind].get(key) || 0) + x.s)
+  }
+  const first = Math.min(...sessions.map((x) => x.t))
+  const weeks = weeksBetween(sinceMs || first, nowMs)
+  const minutes = (m: Map<number, number>) => weeks.map((k) => Math.round((m.get(k) || 0) / 60))
+  return {
+    labels: weeks.map(weekLabel),
+    strength: minutes(sums.strength),
+    hiit: minutes(sums.hiit),
+    run: minutes(sums.run),
+  }
+}
+
+export interface YearNumbers {
+  year: number
+  strengthSessions: number
+  hiitSessions: number
+  runSessions: number
+  totalHours: number
+  tonnage: number
+  runKm: number
+  prCount: number
+}
+
+/** "Year in numbers" for the calendar year of [nowMs]. */
+export function yearInNumbers(
+  workouts: Array<StatsWorkout & { duration_seconds: number }>,
+  hiitWorkouts: Array<SessionTime & { duration_seconds: number }>,
+  runWorkouts: Array<SessionTime & { distance_m: number; duration_s: number; activity_type?: string }>,
+  nowMs: number,
+): YearNumbers {
+  const year = new Date(nowMs).getFullYear()
+  const inYear = (t: number) => new Date(t).getFullYear() === year
+  const yearWorkouts = workouts.filter((w) => inYear(w.started_at))
+  const yearHiit = hiitWorkouts.filter((w) => inYear(w.started_at))
+  const yearRuns = runWorkouts.filter((w) => inYear(w.started_at))
+  const totalSeconds =
+    yearWorkouts.reduce((a, w) => a + (w.duration_seconds || 0), 0) +
+    yearHiit.reduce((a, w) => a + (w.duration_seconds || 0), 0) +
+    yearRuns.reduce((a, w) => a + (w.duration_s || 0), 0)
+  const tonnage = yearWorkouts.reduce(
+    (a, w) => a + w.entries.reduce((s, e) => s + e.reps * e.weight, 0),
+    0,
+  )
+  // PRs are judged against all-time maxes, then counted within the year.
+  const prCount = allPrEvents(workouts).filter((e) => inYear(e.date)).length
+  return {
+    year,
+    strengthSessions: yearWorkouts.length,
+    hiitSessions: yearHiit.length,
+    runSessions: yearRuns.length,
+    totalHours: +(totalSeconds / 3600).toFixed(1),
+    tonnage: Math.round(tonnage),
+    runKm: +yearRuns.reduce((a, w) => a + w.distance_m / 1000, 0).toFixed(1),
+    prCount,
+  }
+}
