@@ -107,6 +107,30 @@ export const useDatasetStore = defineStore('dataset', {
       this._markDirty()
     },
 
+    // ── profile (height) ──
+    setProfileHeight(heightCm) {
+      this.data.profile = { height_cm: heightCm, updated_at: Date.now() }
+      this._markDirty()
+    },
+
+    // ── blood pressures ──
+    upsertBloodPressure(date, slot, systolic, diastolic, pulse) {
+      upsertStamped(
+        this.data.blood_pressures,
+        (b) => b.date === date && b.slot === slot,
+        { date, slot, systolic, diastolic, pulse: pulse ?? null },
+        Date.now(),
+      )
+      this._markDirty()
+    },
+    deleteBloodPressure(date, slot) {
+      this.data.blood_pressures = this.data.blood_pressures.filter(
+        (b) => !(b.date === date && b.slot === slot),
+      )
+      recordTombstone(this.data.tombstones, ENTITY.BLOOD_PRESSURE, `${date}|${slot}`, Date.now())
+      this._markDirty()
+    },
+
     // ── workout templates ──
     upsertWorkoutTemplate(template) {
       upsertStamped(

@@ -120,6 +120,22 @@ export function bodyWeightSeries(bodyWeights, sinceMs) {
     .sort((a, b) => a[0] - b[0])
 }
 
+/** Blood pressure over readings: date+slot ordered labels with systolic/diastolic arrays. */
+export function bloodPressureSeries(bloodPressures, sinceMs) {
+  const slotOrder = (slot) => (slot === 'morning' ? 0 : 1)
+  const rows = bloodPressures
+    .filter((b) => {
+      const t = Date.parse(b.date)
+      return Number.isFinite(t) && (!sinceMs || t >= sinceMs)
+    })
+    .sort((a, b) => a.date.localeCompare(b.date) || slotOrder(a.slot) - slotOrder(b.slot))
+  return {
+    labels: rows.map((b) => `${b.date} ${b.slot === 'morning' ? 'am' : 'pm'}`),
+    systolic: rows.map((b) => b.systolic),
+    diastolic: rows.map((b) => b.diastolic),
+  }
+}
+
 /** Weekly run distance (km, 1 decimal) — same {labels, values} shape as weeklyVolume. */
 export function weeklyRunDistance(runWorkouts, sinceMs, nowMs) {
   const filtered = runWorkouts.filter((w) => inRange(w, sinceMs))

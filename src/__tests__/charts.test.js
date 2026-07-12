@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { weeklyRunDistance, routeAttempts, routeTags, weekStart } from '../charts'
+import {
+  weeklyRunDistance,
+  routeAttempts,
+  routeTags,
+  weekStart,
+  bloodPressureSeries,
+} from '../charts'
 
 const run = (startedAt, distanceM, tag = '') => ({
   started_at: startedAt,
@@ -30,5 +36,26 @@ describe('run chart helpers', () => {
   it('dedupes route tags keeping the first spelling', () => {
     const runs = [run(1, 1, 'Lake Loop'), run(2, 1, 'lake loop'), run(3, 1, 'commute'), run(4, 1, '')]
     expect(routeTags(runs)).toEqual(['commute', 'Lake Loop'])
+  })
+})
+
+describe('bloodPressureSeries', () => {
+  const readings = [
+    { date: '2026-07-12', slot: 'evening', systolic: 125, diastolic: 81, pulse: 70 },
+    { date: '2026-07-12', slot: 'morning', systolic: 128, diastolic: 82, pulse: 65 },
+    { date: '2026-07-11', slot: 'evening', systolic: 131, diastolic: 86, pulse: null },
+    { date: '2020-01-01', slot: 'morning', systolic: 140, diastolic: 90, pulse: null },
+  ]
+
+  it('orders by date then morning-before-evening', () => {
+    const s = bloodPressureSeries(readings, 0)
+    expect(s.labels).toEqual(['2020-01-01 am', '2026-07-11 pm', '2026-07-12 am', '2026-07-12 pm'])
+    expect(s.systolic).toEqual([140, 131, 128, 125])
+    expect(s.diastolic).toEqual([90, 86, 82, 81])
+  })
+
+  it('filters readings older than sinceMs', () => {
+    const s = bloodPressureSeries(readings, Date.parse('2026-07-12'))
+    expect(s.labels).toEqual(['2026-07-12 am', '2026-07-12 pm'])
   })
 })

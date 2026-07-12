@@ -10,6 +10,7 @@ export const ENTITY = {
   REGIME_TEMPLATE: 'regime_template',
   ACTIVE_REGIME: 'active_regime',
   BODY_WEIGHT: 'body_weight',
+  BLOOD_PRESSURE: 'blood_pressure',
   RUN_WORKOUT: 'run_workout',
 }
 
@@ -28,6 +29,8 @@ export function emptyDataset() {
     active_regime: null,
     run_workouts: [],
     body_weights: [],
+    profile: null,
+    blood_pressures: [],
     tombstones: [],
   }
 }

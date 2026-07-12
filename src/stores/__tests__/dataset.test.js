@@ -109,6 +109,41 @@ describe('dataset store', () => {
     expect(store.data.tombstones).toEqual([{ entity: 'body_weight', key: '2026-07-10', deleted_at: 42 }])
   })
 
+  it('sets and clears profile height with a fresh stamp', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(1720000000000)
+    store.setProfileHeight(178)
+    expect(store.data.profile).toEqual({ height_cm: 178, updated_at: 1720000000000 })
+    vi.setSystemTime(1720000000001)
+    store.setProfileHeight(null)
+    expect(store.data.profile).toEqual({ height_cm: null, updated_at: 1720000000001 })
+    expect(store.dirty).toBe(true)
+  })
+
+  it('stamps blood-pressure upserts and overwrites the same date+slot', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(1720000000000)
+    store.upsertBloodPressure('2026-07-12', 'morning', 128, 82, 65)
+    store.upsertBloodPressure('2026-07-12', 'morning', 130, 85)
+    store.upsertBloodPressure('2026-07-12', 'evening', 125, 81, 70)
+    expect(store.data.blood_pressures).toHaveLength(2)
+    expect(store.data.blood_pressures[0]).toEqual({
+      date: '2026-07-12', slot: 'morning', systolic: 130, diastolic: 85,
+      pulse: null, updated_at: 1720000000000,
+    })
+  })
+
+  it('tombstones blood-pressure deletes with a date|slot key', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(42)
+    store.upsertBloodPressure('2026-07-12', 'morning', 128, 82, 65)
+    store.deleteBloodPressure('2026-07-12', 'morning')
+    expect(store.data.blood_pressures).toHaveLength(0)
+    expect(store.data.tombstones).toEqual([
+      { entity: 'blood_pressure', key: '2026-07-12|morning', deleted_at: 42 },
+    ])
+  })
+
 
   it('stamps run-workout tag updates', () => {
     const store = useDatasetStore()
