@@ -83,6 +83,19 @@ export const useDatasetStore = defineStore('dataset', {
       this._markDirty()
     },
 
+    // ── run workouts ──
+    updateRunWorkout(startedAt, patch) {
+      const idx = this.data.run_workouts.findIndex((w) => w.started_at === startedAt)
+      if (idx < 0) return
+      this.data.run_workouts.splice(idx, 1, { ...this.data.run_workouts[idx], ...patch, updated_at: Date.now() })
+      this._markDirty()
+    },
+    deleteRunWorkout(startedAt) {
+      this.data.run_workouts = this.data.run_workouts.filter((w) => w.started_at !== startedAt)
+      recordTombstone(this.data.tombstones, ENTITY.RUN_WORKOUT, startedAtKey(startedAt), Date.now())
+      this._markDirty()
+    },
+
     // ── body weights ──
     upsertBodyWeight(date, grams) {
       upsertStamped(this.data.body_weights, (b) => b.date === date, { date, grams }, Date.now())

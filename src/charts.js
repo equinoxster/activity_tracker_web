@@ -119,3 +119,38 @@ export function bodyWeightSeries(bodyWeights, sinceMs) {
     .filter(([t]) => Number.isFinite(t) && (!sinceMs || t >= sinceMs))
     .sort((a, b) => a[0] - b[0])
 }
+
+/** Weekly run distance (km, 1 decimal) — same {labels, values} shape as weeklyVolume. */
+export function weeklyRunDistance(runWorkouts, sinceMs, nowMs) {
+  const filtered = runWorkouts.filter((w) => inRange(w, sinceMs))
+  if (!filtered.length) return { labels: [], values: [] }
+  const byWeek = new Map()
+  for (const w of filtered) {
+    const key = weekStart(w.started_at)
+    byWeek.set(key, (byWeek.get(key) || 0) + w.distance_m / 1000)
+  }
+  const first = Math.min(...byWeek.keys())
+  const weeks = weeksBetween(sinceMs || first, nowMs)
+  return { labels: weeks.map(weekLabel), values: weeks.map((k) => +(byWeek.get(k) || 0).toFixed(1)) }
+}
+
+/** Attempts for a route tag (case-insensitive), ascending by start time. */
+export function routeAttempts(runWorkouts, tag) {
+  const key = String(tag || '').trim().toLowerCase()
+  if (!key) return []
+  return runWorkouts
+    .filter((w) => String(w.route_tag || '').trim().toLowerCase() === key)
+    .sort((a, b) => a.started_at - b.started_at)
+}
+
+/** Distinct route tags, case-insensitively deduped, first spelling kept, sorted. */
+export function routeTags(runWorkouts) {
+  const seen = new Map()
+  for (const w of runWorkouts) {
+    const tag = String(w.route_tag || '').trim()
+    if (!tag) continue
+    const key = tag.toLowerCase()
+    if (!seen.has(key)) seen.set(key, tag)
+  }
+  return [...seen.values()].sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+}

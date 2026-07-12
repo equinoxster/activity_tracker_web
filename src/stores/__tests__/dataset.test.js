@@ -109,4 +109,24 @@ describe('dataset store', () => {
     expect(store.data.tombstones).toEqual([{ entity: 'body_weight', key: '2026-07-10', deleted_at: 42 }])
   })
 
+
+  it('stamps run-workout tag updates', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(1720000000000)
+    store.data.run_workouts.push({ started_at: 500, route_tag: '', distance_m: 5000, updated_at: 1 })
+    store.updateRunWorkout(500, { route_tag: 'lake loop' })
+    expect(store.data.run_workouts[0].route_tag).toBe('lake loop')
+    expect(store.data.run_workouts[0].updated_at).toBe(1720000000000)
+    expect(store.dirty).toBe(true)
+  })
+
+  it('tombstones run-workout deletes by started_at key', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(77)
+    store.data.run_workouts.push({ started_at: 500, route_tag: '', distance_m: 5000, updated_at: 1 })
+    store.deleteRunWorkout(500)
+    expect(store.data.run_workouts).toHaveLength(0)
+    expect(store.data.tombstones).toEqual([{ entity: 'run_workout', key: '500', deleted_at: 77 }])
+  })
+
 })
