@@ -6,7 +6,6 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "strict": true,
     "noEmit": true,
-    "allowJs": true,
     "isolatedModules": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
