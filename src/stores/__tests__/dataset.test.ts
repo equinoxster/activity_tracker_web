@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Mock } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('../../api', () => ({
@@ -8,22 +9,26 @@ vi.mock('../../api', () => ({
 import { api } from '../../api'
 import { useDatasetStore } from '../dataset'
 import { emptyDataset, recordTombstone, nameKey } from '../../sync/contract'
+import type { Move, RunWorkout, Tombstone, Workout } from '../../types'
+
+// The module mock above replaces the axios instance with plain vi.fn()s.
+const mockApi = api as unknown as { get: Mock; post: Mock }
 
 describe('dataset store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.useFakeTimers()
     vi.clearAllTimers()
-    api.get.mockReset()
-    api.post.mockReset()
-    api.get.mockResolvedValue({ data: emptyDataset() })
-    api.post.mockResolvedValue({ data: { status: 'ok' } })
+    mockApi.get.mockReset()
+    mockApi.post.mockReset()
+    mockApi.get.mockResolvedValue({ data: emptyDataset() })
+    mockApi.post.mockResolvedValue({ data: { status: 'ok' } })
   })
 
   it('stamps updated_at on upserts', () => {
     const store = useDatasetStore()
     vi.setSystemTime(1720000000000)
-    store.upsertMove({ name: 'Squat', movement_height: 'LOWER' })
+    store.upsertMove({ name: 'Squat', movement_height: 'LOWER' } as Move)
     expect(store.data.moves).toHaveLength(1)
     expect(store.data.moves[0].updated_at).toBe(1720000000000)
     expect(store.dirty).toBe(true)
@@ -31,8 +36,8 @@ describe('dataset store', () => {
 
   it('replaces an existing item case-insensitively instead of duplicating', () => {
     const store = useDatasetStore()
-    store.upsertMove({ name: 'Squat', weight_note: 'a' })
-    store.upsertMove({ name: 'SQUAT', weight_note: 'b' })
+    store.upsertMove({ name: 'Squat', weight_note: 'a' } as Move)
+    store.upsertMove({ name: 'SQUAT', weight_note: 'b' } as Move)
     expect(store.data.moves).toHaveLength(1)
     expect(store.data.moves[0].weight_note).toBe('b')
   })
@@ -40,7 +45,7 @@ describe('dataset store', () => {
   it('records normalized tombstones on delete', () => {
     const store = useDatasetStore()
     vi.setSystemTime(42)
-    store.upsertMove({ name: ' Push Up ' })
+    store.upsertMove({ name: ' Push Up ' } as Move)
     store.deleteMove(' Push Up ')
     expect(store.data.moves).toHaveLength(0)
     expect(store.data.tombstones).toEqual([{ entity: 'move', key: 'push up', deleted_at: 42 }])
@@ -48,7 +53,7 @@ describe('dataset store', () => {
 
   it('workout deletion tombstones by decimal started_at', () => {
     const store = useDatasetStore()
-    store.data.workouts = [{ started_at: 1720000000001, updated_at: 1 }]
+    store.data.workouts = [{ started_at: 1720000000001, updated_at: 1 } as Workout]
     vi.setSystemTime(50)
     store.deleteWorkout(1720000000001)
     expect(store.data.tombstones[0]).toEqual({
@@ -59,7 +64,7 @@ describe('dataset store', () => {
   })
 
   it('tombstones merge by max deleted_at', () => {
-    const tombstones = []
+    const tombstones: Tombstone[] = []
     recordTombstone(tombstones, 'move', 'x', 100)
     recordTombstone(tombstones, 'move', 'x', 50)
     expect(tombstones).toEqual([{ entity: 'move', key: 'x', deleted_at: 100 }])
@@ -67,8 +72,8 @@ describe('dataset store', () => {
 
   it('debounces the push and re-pulls after it', async () => {
     const store = useDatasetStore()
-    store.upsertMove({ name: 'A' })
-    store.upsertMove({ name: 'B' })
+    store.upsertMove({ name: 'A' } as Move)
+    store.upsertMove({ name: 'B' } as Move)
     expect(api.post).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(2100)
     expect(api.post).toHaveBeenCalledTimes(1)
@@ -79,8 +84,8 @@ describe('dataset store', () => {
 
   it('push failure keeps dirty and surfaces the error', async () => {
     const store = useDatasetStore()
-    api.post.mockRejectedValue(new Error('boom'))
-    store.upsertMove({ name: 'A' })
+    mockApi.post.mockRejectedValue(new Error('boom'))
+    store.upsertMove({ name: 'A' } as Move)
     await vi.advanceTimersByTimeAsync(2100)
     expect(store.error).toContain('boom')
     expect(store.dirty).toBe(true)
@@ -148,7 +153,7 @@ describe('dataset store', () => {
   it('stamps run-workout tag updates', () => {
     const store = useDatasetStore()
     vi.setSystemTime(1720000000000)
-    store.data.run_workouts.push({ started_at: 500, route_tag: '', distance_m: 5000, updated_at: 1 })
+    store.data.run_workouts.push({ started_at: 500, route_tag: '', distance_m: 5000, updated_at: 1 } as RunWorkout)
     store.updateRunWorkout(500, { route_tag: 'lake loop' })
     expect(store.data.run_workouts[0].route_tag).toBe('lake loop')
     expect(store.data.run_workouts[0].updated_at).toBe(1720000000000)
@@ -158,7 +163,7 @@ describe('dataset store', () => {
   it('tombstones run-workout deletes by started_at key', () => {
     const store = useDatasetStore()
     vi.setSystemTime(77)
-    store.data.run_workouts.push({ started_at: 500, route_tag: '', distance_m: 5000, updated_at: 1 })
+    store.data.run_workouts.push({ started_at: 500, route_tag: '', distance_m: 5000, updated_at: 1 } as RunWorkout)
     store.deleteRunWorkout(500)
     expect(store.data.run_workouts).toHaveLength(0)
     expect(store.data.tombstones).toEqual([{ entity: 'run_workout', key: '500', deleted_at: 77 }])

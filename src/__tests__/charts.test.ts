@@ -8,7 +8,7 @@ import {
   activityBreakdown,
 } from '../charts'
 
-const run = (startedAt, distanceM, tag = '') => ({
+const run = (startedAt: number, distanceM: number, tag = '') => ({
   started_at: startedAt,
   distance_m: distanceM,
   duration_s: 1800,
