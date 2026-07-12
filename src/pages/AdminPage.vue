@@ -40,6 +40,46 @@
       </template>
     </q-table>
 
+    <q-card flat bordered class="q-mt-md">
+      <q-card-section>
+        <div class="row items-center q-mb-sm">
+          <div class="text-subtitle2">Login attempts</div>
+          <q-space />
+          <q-btn flat dense icon="refresh" @click="loadAudit" />
+        </div>
+        <div v-if="audit.blocked_ips.length || audit.locked_accounts.length" class="q-mb-sm">
+          <q-chip v-for="b in audit.blocked_ips" :key="b.ip" color="red" text-color="white" dense icon="block">
+            {{ b.ip }} until {{ formatTime(b.until) }}
+          </q-chip>
+          <q-chip v-for="a in audit.locked_accounts" :key="a.username" color="orange" text-color="white" dense
+            icon="lock">
+            {{ a.username }} until {{ formatTime(a.until) }}
+          </q-chip>
+        </div>
+        <div v-else class="text-grey q-mb-sm">No active blocks.</div>
+        <q-markup-table dense flat>
+          <thead>
+            <tr>
+              <th class="text-left">Time</th>
+              <th class="text-left">IP</th>
+              <th class="text-left">Username</th>
+              <th class="text-left">Result</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="a in audit.attempts" :key="a.id">
+              <td>{{ formatTime(a.at) }}</td>
+              <td>{{ a.ip }}</td>
+              <td>{{ a.username }}</td>
+              <td>
+                <q-badge :color="a.success ? 'green' : 'red'">{{ a.success ? 'ok' : 'fail' }}</q-badge>
+              </td>
+            </tr>
+          </tbody>
+        </q-markup-table>
+      </q-card-section>
+    </q-card>
+
     <q-banner v-if="error" dense class="bg-red-1 text-red-9 q-mt-md">{{ error }}</q-banner>
 
     <q-dialog v-model="createOpen">
@@ -114,7 +154,24 @@ async function refresh() {
     loading.value = false
   }
 }
-onMounted(refresh)
+const audit = ref({ attempts: [], blocked_ips: [], locked_accounts: [] })
+
+async function loadAudit() {
+  try {
+    audit.value = (await api.get('/api/admin/login-attempts')).data
+  } catch {
+    audit.value = { attempts: [], blocked_ips: [], locked_accounts: [] }
+  }
+}
+
+function formatTime(t) {
+  return new Date(t).toLocaleString()
+}
+
+onMounted(() => {
+  refresh()
+  loadAudit()
+})
 
 function friendly(e) {
   return e.response?.data?.error || e.message
