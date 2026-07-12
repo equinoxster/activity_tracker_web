@@ -61,6 +61,7 @@ const items = computed(() => {
     { to: '/moves', label: 'Moves', icon: 'directions_run' },
     { to: '/templates', label: 'Templates', icon: 'list_alt' },
     { to: '/stats', label: 'Statistics', icon: 'bar_chart' },
+    { to: '/photos', label: 'Photos', icon: 'photo_camera' },
   ]
   if (auth.isAdmin) base.push({ to: '/admin', label: 'Admin', icon: 'admin_panel_settings' })
   return base
