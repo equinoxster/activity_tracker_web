@@ -128,6 +128,15 @@ export interface Profile {
 export type BloodPressureSlot = 'morning' | 'evening'
 export type GirthKind = 'waist' | 'chest'
 
+/** Best time over a canonical distance, computed by the app from run splits. */
+export interface RunRecord {
+  distance_km: number
+  seconds: number
+  run_started_at: number
+  updated_at: number
+}
+
+
 /** One circumference reading; mm is the stored unit, display converts. */
 export interface BodyGirth {
   date: string
@@ -188,6 +197,7 @@ export interface Dataset {
   profile: Profile | null
   blood_pressures: BloodPressure[]
   body_girths: BodyGirth[]
+  run_records: RunRecord[]
   tombstones: Tombstone[]
 }
 

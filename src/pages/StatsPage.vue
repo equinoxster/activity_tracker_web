@@ -354,6 +354,14 @@
         <q-card flat bordered>
           <q-card-section>
             <div class="text-subtitle2 q-mb-sm">Run records &amp; milestones</div>
+            <q-list v-if="runRecords.length" dense class="q-mb-sm">
+              <q-item v-for="r in runRecords" :key="r.distance_km" dense>
+                <q-item-section>Best {{ r.distance_km }} km</q-item-section>
+                <q-item-section side>
+                  {{ formatRecordTime(r.seconds) }} · {{ new Date(r.run_started_at).toLocaleDateString() }}
+                </q-item-section>
+              </q-item>
+            </q-list>
             <template v-if="dataset.data.run_workouts.length">
               <q-list dense>
                 <q-item dense>
@@ -838,6 +846,17 @@ const maxRun = computed(() => longestRun(dataset.data.run_workouts))
 const negSplits = computed(() => negativeSplitShare(dataset.data.run_workouts))
 const treadmill = computed(() => treadmillShare(dataset.data.run_workouts, sinceMs.value))
 const milestones = computed(() => runMilestones(dataset.data.run_workouts, Date.now()))
+
+const runRecords = computed(() =>
+  [...dataset.data.run_records].sort((a, b) => a.distance_km - b.distance_km))
+
+function formatRecordTime(s: number): string {
+  const m = Math.floor(s / 60)
+  const sec = s % 60
+  return m >= 60
+    ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${m}:${String(sec).padStart(2, '0')}`
+}
 
 const zoneRows = computed(() => paceZones(dataset.data.run_workouts, sinceMs.value))
 const hasPaceZones = computed(() => zoneRows.value.some((z) => z.minutes > 0))
