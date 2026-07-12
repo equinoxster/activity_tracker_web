@@ -9,7 +9,7 @@ import {
   recordTombstone,
   upsertStamped,
 } from '../sync/contract'
-import type {
+import type { GirthKind,
   BloodPressureSlot,
   Dataset,
   HiitTemplate,
@@ -153,6 +153,17 @@ export const useDatasetStore = defineStore('dataset', {
         (b) => !(b.date === date && b.slot === slot),
       )
       recordTombstone(this.data.tombstones, ENTITY.BLOOD_PRESSURE, `${date}|${slot}`, Date.now())
+      this._markDirty()
+    },
+
+    // ── body girths ──
+    upsertBodyGirth(date: string, kind: GirthKind, mm: number) {
+      upsertStamped(this.data.body_girths, (g) => g.date === date && g.kind === kind, { date, kind, mm }, Date.now())
+      this._markDirty()
+    },
+    deleteBodyGirth(date: string, kind: GirthKind) {
+      this.data.body_girths = this.data.body_girths.filter((g) => !(g.date === date && g.kind === kind))
+      recordTombstone(this.data.tombstones, ENTITY.BODY_GIRTH, `${date}|${kind}`, Date.now())
       this._markDirty()
     },
 

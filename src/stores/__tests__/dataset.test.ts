@@ -149,6 +149,29 @@ describe('dataset store', () => {
     ])
   })
 
+  it('stamps body-girth upserts and overwrites the same date+kind', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(1720000000000)
+    store.upsertBodyGirth('2026-07-12', 'waist', 940)
+    store.upsertBodyGirth('2026-07-12', 'waist', 935)
+    store.upsertBodyGirth('2026-07-12', 'chest', 1010)
+    expect(store.data.body_girths).toHaveLength(2)
+    expect(store.data.body_girths[0]).toEqual({
+      date: '2026-07-12', kind: 'waist', mm: 935, updated_at: 1720000000000,
+    })
+  })
+
+  it('tombstones body-girth deletes with a date|kind key', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(42)
+    store.upsertBodyGirth('2026-07-12', 'waist', 940)
+    store.deleteBodyGirth('2026-07-12', 'waist')
+    expect(store.data.body_girths).toHaveLength(0)
+    expect(store.data.tombstones).toEqual([
+      { entity: 'body_girth', key: '2026-07-12|waist', deleted_at: 42 },
+    ])
+  })
+
 
   it('stamps run-workout tag updates', () => {
     const store = useDatasetStore()

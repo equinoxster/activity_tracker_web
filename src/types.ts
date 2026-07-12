@@ -121,6 +121,16 @@ export interface Profile {
 }
 
 export type BloodPressureSlot = 'morning' | 'evening'
+export type GirthKind = 'waist' | 'chest'
+
+/** One circumference reading; mm is the stored unit, display converts. */
+export interface BodyGirth {
+  date: string
+  kind: GirthKind
+  mm: number
+  updated_at: number
+}
+
 
 export interface BloodPressure {
   date: string
@@ -172,6 +182,7 @@ export interface Dataset {
   body_weights: BodyWeight[]
   profile: Profile | null
   blood_pressures: BloodPressure[]
+  body_girths: BodyGirth[]
   tombstones: Tombstone[]
 }
 

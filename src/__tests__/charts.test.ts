@@ -5,6 +5,7 @@ import {
   routeTags,
   weekStart,
   bloodPressureSeries,
+  girthSeries,
   activityBreakdown,
 } from '../charts'
 
@@ -80,5 +81,25 @@ describe('activityBreakdown', () => {
   it('respects sinceMs', () => {
     const rows = activityBreakdown(runs, 4500)
     expect(rows).toEqual([{ activity: 'walking', count: 1, distanceKm: 2, durationS: 1600 }])
+  })
+})
+
+describe('girthSeries', () => {
+  const girths = [
+    { date: '2026-07-12', kind: 'chest' as const, mm: 1010, updated_at: 1 },
+    { date: '2026-07-12', kind: 'waist' as const, mm: 940, updated_at: 1 },
+    { date: '2026-07-10', kind: 'waist' as const, mm: 950, updated_at: 1 },
+  ]
+
+  it('filters by kind and sorts by date', () => {
+    expect(girthSeries(girths, 'waist')).toEqual([
+      [Date.parse('2026-07-10'), 950],
+      [Date.parse('2026-07-12'), 940],
+    ])
+    expect(girthSeries(girths, 'chest')).toHaveLength(1)
+  })
+
+  it('respects sinceMs', () => {
+    expect(girthSeries(girths, 'waist', Date.parse('2026-07-11'))).toHaveLength(1)
   })
 })

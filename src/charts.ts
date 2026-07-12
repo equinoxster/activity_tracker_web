@@ -4,7 +4,7 @@
 // Parameter types are structural subsets (Pick) of the contract types so the
 // helpers stay testable with lean fixtures.
 
-import type { BloodPressure, BodyWeight, HiitWorkout, Move, RunWorkout, Workout } from './types'
+import type { BodyGirth, GirthKind, BloodPressure, BodyWeight, HiitWorkout, Move, RunWorkout, Workout } from './types'
 
 const WEEK_MS = 7 * 24 * 3600 * 1000
 
@@ -154,6 +154,15 @@ export function bodyWeightSeries(
 }
 
 /** Blood pressure over readings: date+slot ordered labels with systolic/diastolic arrays. */
+/** One girth kind over time: sorted [timestampMs, mm] pairs for a time-axis line. */
+export function girthSeries(girths: BodyGirth[], kind: GirthKind, sinceMs?: number): [number, number][] {
+  return girths
+    .filter((g) => g.kind === kind)
+    .map((g): [number, number] => [Date.parse(g.date), g.mm])
+    .filter(([t]) => Number.isFinite(t) && (!sinceMs || t >= sinceMs))
+    .sort((a, b) => a[0] - b[0])
+}
+
 export function bloodPressureSeries(
   bloodPressures: Array<Pick<BloodPressure, 'date' | 'systolic' | 'diastolic'> & { slot: string }>,
   sinceMs: number | null,

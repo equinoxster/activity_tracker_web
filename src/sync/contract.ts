@@ -13,6 +13,7 @@ export const ENTITY = {
   ACTIVE_REGIME: 'active_regime',
   BODY_WEIGHT: 'body_weight',
   BLOOD_PRESSURE: 'blood_pressure',
+  BODY_GIRTH: 'body_girth',
   RUN_WORKOUT: 'run_workout',
 } as const
 
@@ -35,6 +36,7 @@ export function emptyDataset(): Dataset {
     body_weights: [],
     profile: null,
     blood_pressures: [],
+    body_girths: [],
     tombstones: [],
   }
 }
