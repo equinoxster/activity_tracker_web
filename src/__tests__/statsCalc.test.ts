@@ -130,16 +130,12 @@ describe('movePRs', () => {
 })
 
 describe('recentPRs', () => {
-  it('emits newest-first events when an all-time max is newly set', () => {
-    const w1 = workout(at(0), [{ reps: 5, weight: 100 }]) // first: weight + e1rm PRs
+  it('emits newest-first events; the first-ever max is a baseline, not a PR', () => {
+    const w1 = workout(at(0), [{ reps: 5, weight: 100 }]) // baseline: no events
     const w2 = workout(at(1), [{ reps: 5, weight: 100 }]) // tie: nothing
     const w3 = workout(at(2), [{ reps: 3, weight: 105 }]) // weight PR only (e1rm 115.5 < 116.67)
     const events = recentPRs([w3, w1, w2])
-    expect(events.map((e) => [e.date, e.kind])).toEqual([
-      [at(2), 'weight'],
-      [at(0), 'weight'],
-      [at(0), 'e1rm'],
-    ])
+    expect(events.map((e) => [e.date, e.kind])).toEqual([[at(2), 'weight']])
     expect(events[0].moveName).toBe('Squat')
     expect(events[0].value).toBe(105)
   })
@@ -147,7 +143,8 @@ describe('recentPRs', () => {
   it('caps the list at the limit', () => {
     const w1 = workout(at(0), [{ reps: 5, weight: 100 }])
     const w2 = workout(at(1), [{ reps: 5, weight: 110 }])
-    expect(recentPRs([w1, w2], 2).length).toBe(2)
+    const w3 = workout(at(2), [{ reps: 5, weight: 120 }])
+    expect(recentPRs([w1, w2, w3], 2).length).toBe(2)
   })
 
   it('returns empty without history', () => {

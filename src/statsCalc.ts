@@ -116,17 +116,18 @@ function allPrEvents(workouts: StatsWorkout[]): PrEvent[] {
     }
     for (const [move, value] of sessionWeight) {
       const prev = maxWeight.get(move)
-      if (prev === undefined || value > prev) {
-        maxWeight.set(move, value)
+      // The first-ever max is a baseline, not a PR (matches the app's StatsAggregator).
+      if (prev !== undefined && value > prev) {
         events.push({ date: w.started_at, moveName: move, kind: 'weight', value })
       }
+      if (prev === undefined || value > prev) maxWeight.set(move, value)
     }
     for (const [move, value] of sessionE1rm) {
       const prev = maxE1rm.get(move)
-      if (prev === undefined || value > prev) {
-        maxE1rm.set(move, value)
+      if (prev !== undefined && value > prev) {
         events.push({ date: w.started_at, moveName: move, kind: 'e1rm', value })
       }
+      if (prev === undefined || value > prev) maxE1rm.set(move, value)
     }
   }
   return events
