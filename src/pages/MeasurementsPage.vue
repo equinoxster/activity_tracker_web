@@ -16,7 +16,20 @@
                 :options="[{ label: 'kg', value: 'kg' }, { label: 'lb', value: 'lb' }]"
               />
             </div>
-            <div class="row q-gutter-sm items-center q-mb-sm">
+            <div
+              class="row items-center q-mb-sm cursor-pointer"
+              @click="weightEditorOpen = !weightEditorOpen"
+            >
+              <div>
+                <div class="text-subtitle1">
+                  {{ latestWeight ? `Your weight: ${formatWeight(latestWeight.grams, useKg)}` : 'Add your weight' }}
+                </div>
+                <div v-if="latestWeight" class="text-caption text-grey">{{ latestWeight.date }}</div>
+              </div>
+              <q-space />
+              <q-icon name="edit" color="grey" size="18px" />
+            </div>
+            <div v-if="weightEditorOpen" class="row q-gutter-sm items-center q-mb-sm">
               <q-input v-model="weightInput" dense outlined :label="`Weight (${unit})`" style="width: 130px"
                 @keyup.enter="addWeight" />
               <q-input v-model="weightDate" dense outlined type="date" style="width: 160px" />
@@ -220,6 +233,11 @@ const unit = ref(localStorage.getItem(WEIGHT_UNIT_KEY) === 'lb' ? 'lb' : 'kg')
 watch(unit, (u) => localStorage.setItem(WEIGHT_UNIT_KEY, u))
 const useKg = computed(() => unit.value === 'kg')
 
+const weightEditorOpen = ref(false)
+const latestWeight = computed(() => {
+  const sorted = [...dataset.data.body_weights].sort((a, b) => a.date.localeCompare(b.date))
+  return sorted.length ? sorted[sorted.length - 1]! : null
+})
 const weightInput = ref('')
 const weightDate = ref(new Date().toISOString().slice(0, 10))
 
@@ -228,6 +246,7 @@ function addWeight() {
   if (!grams || !weightDate.value) return
   dataset.upsertBodyWeight(weightDate.value, grams)
   weightInput.value = ''
+  weightEditorOpen.value = false
 }
 
 function removeWeight(entry: BodyWeight) {
