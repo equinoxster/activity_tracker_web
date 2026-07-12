@@ -23,9 +23,10 @@
   </q-layout>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
+import type { AxiosError } from 'axios'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -42,7 +43,8 @@ async function submit() {
     await auth.login(username.value.trim(), password.value)
     router.push('/history')
   } catch (e) {
-    error.value = e.response?.status === 401 ? 'Wrong username or password.' : `Login failed: ${e.message}`
+    const err = e as AxiosError
+    error.value = err.response?.status === 401 ? 'Wrong username or password.' : `Login failed: ${err.message}`
   } finally {
     busy.value = false
   }
