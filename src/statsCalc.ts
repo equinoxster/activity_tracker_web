@@ -5,7 +5,7 @@
 // lean fixtures (same convention as charts.ts).
 
 import type { ActiveRegime, Move } from './types'
-import { weekStart } from './charts'
+import { weekLabel, weekStart, weeksBetween } from './charts'
 
 export { weeklyVolume as weeklyTonnage } from './charts'
 
@@ -552,4 +552,196 @@ export function regimeAdherence(regime: ActiveRegime | null | undefined, nowMs: 
     avgSlipDays: slips.length ? slips.reduce((a, b) => a + b, 0) / slips.length : null,
     completedLoops,
   }
+}
+
+// ── HIIT ────────────────────────────────────────────────────────────────────
+
+export interface HiitSession {
+  started_at: number
+  duration_seconds: number
+  phases?: Array<{ phase_type: string; move_name?: string | null; duration_seconds: number }>
+}
+
+/** Total HIIT minutes per week ({labels, values} like weeklyVolume). */
+export function weeklyHiitMinutes(
+  hiitWorkouts: HiitSession[],
+  sinceMs: number | null,
+  nowMs: number,
+): { labels: string[]; values: number[] } {
+  const filtered = hiitWorkouts.filter((w) => inRange(w.started_at, sinceMs))
+  if (!filtered.length) return { labels: [], values: [] }
+  const byWeek = new Map<number, number>()
+  for (const w of filtered) {
+    const key = weekStart(w.started_at)
+    byWeek.set(key, (byWeek.get(key) || 0) + (w.duration_seconds || 0))
+  }
+  const first = Math.min(...byWeek.keys())
+  const weeks = weeksBetween(sinceMs || first, nowMs)
+  return { labels: weeks.map(weekLabel), values: weeks.map((k) => Math.round((byWeek.get(k) || 0) / 60)) }
+}
+
+/** The longest HIIT session on record. */
+export function longestHiit(hiitWorkouts: HiitSession[]): { startedAt: number; durationS: number } | null {
+  let best: { startedAt: number; durationS: number } | null = null
+  for (const w of hiitWorkouts) {
+    if (!best || w.duration_seconds > best.durationS) {
+      best = { startedAt: w.started_at, durationS: w.duration_seconds }
+    }
+  }
+  return best
+}
+
+/** WORK-phase seconds per move in range, largest first. */
+export function hiitWorkSecondsPerMove(
+  hiitWorkouts: HiitSession[],
+  sinceMs: number | null,
+): Array<{ moveName: string; workS: number }> {
+  const byMove = new Map<string, number>()
+  for (const w of hiitWorkouts) {
+    if (!inRange(w.started_at, sinceMs)) continue
+    for (const p of w.phases ?? []) {
+      if (p.phase_type !== 'WORK' || !p.move_name) continue
+      byMove.set(p.move_name, (byMove.get(p.move_name) || 0) + (p.duration_seconds || 0))
+    }
+  }
+  return [...byMove.entries()]
+    .map(([moveName, workS]) => ({ moveName, workS }))
+    .sort((a, b) => b.workS - a.workS || a.moveName.localeCompare(b.moveName))
+}
+
+// ── runs ────────────────────────────────────────────────────────────────────
+
+export interface RunLike {
+  started_at: number
+  activity_type: string
+  distance_m: number
+  duration_s: number
+  avg_pace_s_per_km?: number | null
+  splits?: Array<{ km: number; seconds: number }> | null
+}
+
+const runPace = (r: RunLike): number | null => {
+  const pace = r.avg_pace_s_per_km ?? (r.distance_m > 0 ? r.duration_s / (r.distance_m / 1000) : null)
+  return pace !== null && Number.isFinite(pace) && pace > 0 ? pace : null
+}
+
+/** Average pace per finished run (s/km), ascending; distance > 0 only. Null activity = all. */
+export function paceTrend(runs: RunLike[], activity: string | null): Array<[number, number]> {
+  const points: Array<[number, number]> = []
+  for (const r of runs) {
+    if (activity && r.activity_type !== activity) continue
+    if (r.distance_m <= 0) continue
+    const pace = runPace(r)
+    if (pace !== null) points.push([r.started_at, pace])
+  }
+  points.sort((a, b) => a[0] - b[0])
+  return points
+}
+
+/** The fastest single-km split across all runs. */
+export function fastestKm(runs: RunLike[]): { seconds: number; startedAt: number } | null {
+  let best: { seconds: number; startedAt: number } | null = null
+  for (const r of runs) {
+    for (const s of r.splits ?? []) {
+      if (s.seconds > 0 && (!best || s.seconds < best.seconds)) {
+        best = { seconds: s.seconds, startedAt: r.started_at }
+      }
+    }
+  }
+  return best
+}
+
+/** The longest run by entered distance. */
+export function longestRun(runs: RunLike[]): { km: number; startedAt: number } | null {
+  let best: RunLike | null = null
+  for (const r of runs) {
+    if (r.distance_m > 0 && (!best || r.distance_m > best.distance_m)) best = r
+  }
+  return best ? { km: +(best.distance_m / 1000).toFixed(1), startedAt: best.started_at } : null
+}
+
+/**
+ * Share of runs (≥ 2 splits) whose second half was faster than the first;
+ * with an odd split count the middle split is ignored.
+ */
+export function negativeSplitShare(runs: RunLike[]): { negative: number; eligible: number; sharePct: number | null } {
+  let negative = 0
+  let eligible = 0
+  for (const r of runs) {
+    const splits = r.splits ?? []
+    if (splits.length < 2) continue
+    eligible++
+    const half = Math.floor(splits.length / 2)
+    const firstHalf = splits.slice(0, half).reduce((a, s) => a + s.seconds, 0)
+    const secondHalf = splits.slice(splits.length - half).reduce((a, s) => a + s.seconds, 0)
+    if (secondHalf < firstHalf) negative++
+  }
+  return { negative, eligible, sharePct: eligible ? (negative / eligible) * 100 : null }
+}
+
+const ACTIVITY_ORDER: Record<string, number> = { running: 0, walking: 1, treadmill: 2 }
+
+/** Current-year and all-time kilometres per activity. */
+export function runMilestones(
+  runs: RunLike[],
+  nowMs: number,
+): Array<{ activity: string; yearKm: number; allTimeKm: number }> {
+  const year = new Date(nowMs).getFullYear()
+  const byActivity = new Map<string, { yearKm: number; allTimeKm: number }>()
+  for (const r of runs) {
+    const key = r.activity_type || 'running'
+    const row = byActivity.get(key) || { yearKm: 0, allTimeKm: 0 }
+    const km = r.distance_m / 1000
+    row.allTimeKm += km
+    if (new Date(r.started_at).getFullYear() === year) row.yearKm += km
+    byActivity.set(key, row)
+  }
+  return [...byActivity.entries()]
+    .map(([activity, row]) => ({
+      activity,
+      yearKm: +row.yearKm.toFixed(1),
+      allTimeKm: +row.allTimeKm.toFixed(1),
+    }))
+    .sort(
+      (a, b) =>
+        (ACTIVITY_ORDER[a.activity] ?? 3) - (ACTIVITY_ORDER[b.activity] ?? 3) ||
+        a.activity.localeCompare(b.activity),
+    )
+}
+
+/** Treadmill count and km against all runs in range. */
+export function treadmillShare(
+  runs: RunLike[],
+  sinceMs: number | null,
+): { count: number; totalCount: number; km: number; totalKm: number } {
+  let count = 0
+  let totalCount = 0
+  let km = 0
+  let totalKm = 0
+  for (const r of runs) {
+    if (!inRange(r.started_at, sinceMs)) continue
+    totalCount++
+    totalKm += r.distance_m / 1000
+    if (r.activity_type === 'treadmill') {
+      count++
+      km += r.distance_m / 1000
+    }
+  }
+  return { count, totalCount, km: +km.toFixed(1), totalKm: +totalKm.toFixed(1) }
+}
+
+export const PACE_ZONE_LABELS = ['<5:00', '5:00–6:00', '6:00–7:00', '>7:00'] as const
+
+/** Minutes spent in each pace zone, from km-split times. */
+export function paceZones(runs: RunLike[], sinceMs: number | null): Array<{ label: string; minutes: number }> {
+  const minutes = [0, 0, 0, 0]
+  for (const r of runs) {
+    if (!inRange(r.started_at, sinceMs)) continue
+    for (const s of r.splits ?? []) {
+      if (s.seconds <= 0) continue
+      const zone = s.seconds < 300 ? 0 : s.seconds < 360 ? 1 : s.seconds < 420 ? 2 : 3
+      minutes[zone] += s.seconds / 60
+    }
+  }
+  return PACE_ZONE_LABELS.map((label, i) => ({ label, minutes: minutes[i] }))
 }

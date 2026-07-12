@@ -21,6 +21,16 @@ import {
   neglectedGroups,
   neglectedMoves,
   regimeAdherence,
+  weeklyHiitMinutes,
+  longestHiit,
+  hiitWorkSecondsPerMove,
+  paceTrend,
+  fastestKm,
+  longestRun,
+  negativeSplitShare,
+  runMilestones,
+  treadmillShare,
+  paceZones,
 } from '../statsCalc'
 
 const DAY = 86400000
@@ -382,5 +392,140 @@ describe('regimeAdherence', () => {
     expect(regimeAdherence({}, at(0))).toBeNull()
     expect(regimeAdherence({ ...regime, slots: [] }, at(0))).toBeNull()
     expect(regimeAdherence({ ...regime, started_at: 'nope' }, at(0))).toBeNull()
+  })
+})
+
+describe('HIIT stats', () => {
+  const hiit = (startedAt: number, durationS: number, phases: Array<{ phase_type: string; move_name?: string | null; duration_seconds: number }> = []) => ({
+    started_at: startedAt,
+    duration_seconds: durationS,
+    phases,
+  })
+
+  it('sums weekly HIIT minutes', () => {
+    const { labels, values } = weeklyHiitMinutes([hiit(at(0), 1200), hiit(at(1), 600)], at(0), at(1))
+    expect(labels.length).toBe(1)
+    expect(values[0]).toBe(30)
+    expect(weeklyHiitMinutes([], null, at(0))).toEqual({ labels: [], values: [] })
+  })
+
+  it('finds the longest session', () => {
+    expect(longestHiit([hiit(at(0), 900), hiit(at(1), 1500)])).toEqual({ startedAt: at(1), durationS: 1500 })
+    expect(longestHiit([])).toBeNull()
+  })
+
+  it('sums work seconds per move, largest first', () => {
+    const w = hiit(at(0), 1200, [
+      { phase_type: 'WARMUP', move_name: null, duration_seconds: 120 },
+      { phase_type: 'WORK', move_name: 'Burpees', duration_seconds: 40 },
+      { phase_type: 'REST', move_name: null, duration_seconds: 20 },
+      { phase_type: 'WORK', move_name: 'Squats', duration_seconds: 45 },
+      { phase_type: 'WORK', move_name: 'Burpees', duration_seconds: 40 },
+    ])
+    expect(hiitWorkSecondsPerMove([w], null)).toEqual([
+      { moveName: 'Burpees', workS: 80 },
+      { moveName: 'Squats', workS: 45 },
+    ])
+    expect(hiitWorkSecondsPerMove([w], at(1))).toEqual([])
+  })
+})
+
+describe('run stats', () => {
+  const runFx = (startedAt: number, over: Partial<{
+    activity_type: string
+    distance_m: number
+    duration_s: number
+    avg_pace_s_per_km: number | null
+    splits: Array<{ km: number; seconds: number }> | null
+  }> = {}) => ({
+    started_at: startedAt,
+    activity_type: 'running',
+    distance_m: 5000,
+    duration_s: 1500,
+    avg_pace_s_per_km: 300,
+    splits: null,
+    ...over,
+  })
+
+  it('builds a per-run pace trend for one activity', () => {
+    const runs = [
+      runFx(at(1), { avg_pace_s_per_km: null, distance_m: 4000, duration_s: 1400 }), // computed 350
+      runFx(at(0)),
+      runFx(at(2), { activity_type: 'walking' }),
+      runFx(at(3), { distance_m: 0 }), // no distance → excluded
+    ]
+    expect(paceTrend(runs, 'running')).toEqual([[at(0), 300], [at(1), 350]])
+    expect(paceTrend(runs, null).length).toBe(3)
+    expect(paceTrend([], 'running')).toEqual([])
+  })
+
+  it('finds the fastest single km across all runs', () => {
+    const runs = [
+      runFx(at(0), { splits: [{ km: 1, seconds: 290 }, { km: 2, seconds: 305 }] }),
+      runFx(at(1), { splits: [{ km: 1, seconds: 284 }] }),
+      runFx(at(2)),
+    ]
+    expect(fastestKm(runs)).toEqual({ seconds: 284, startedAt: at(1) })
+    expect(fastestKm([runFx(at(0))])).toBeNull()
+  })
+
+  it('finds the longest run in km', () => {
+    expect(longestRun([runFx(at(0)), runFx(at(1), { distance_m: 12100 })]))
+      .toEqual({ km: 12.1, startedAt: at(1) })
+    expect(longestRun([])).toBeNull()
+  })
+
+  it('computes the negative-split share over runs with 2+ splits', () => {
+    const runs = [
+      runFx(at(0), { splits: [{ km: 1, seconds: 300 }, { km: 2, seconds: 290 }] }), // negative
+      runFx(at(1), { splits: [{ km: 1, seconds: 300 }, { km: 2, seconds: 310 }] }), // positive
+      runFx(at(2), { splits: [{ km: 1, seconds: 300 }] }), // ineligible
+      runFx(at(3), { splits: [{ km: 1, seconds: 300 }, { km: 2, seconds: 400 }, { km: 3, seconds: 290 }] }), // odd → middle ignored, negative
+    ]
+    expect(negativeSplitShare(runs)).toEqual({ negative: 2, eligible: 3, sharePct: (2 / 3) * 100 })
+    expect(negativeSplitShare([])).toEqual({ negative: 0, eligible: 0, sharePct: null })
+  })
+
+  it('reports per-activity current-year and all-time kilometres', () => {
+    const lastYear = Date.parse('2025-06-01T12:00:00')
+    const runs = [
+      runFx(at(0)), // 5 km, 2026
+      runFx(lastYear, { distance_m: 10000 }),
+      runFx(at(1), { activity_type: 'treadmill', distance_m: 3000 }),
+    ]
+    expect(runMilestones(runs, at(10))).toEqual([
+      { activity: 'running', yearKm: 5, allTimeKm: 15 },
+      { activity: 'treadmill', yearKm: 3, allTimeKm: 3 },
+    ])
+    expect(runMilestones([], at(0))).toEqual([])
+  })
+
+  it('computes the treadmill share', () => {
+    const runs = [
+      runFx(at(0)),
+      runFx(at(1), { activity_type: 'treadmill', distance_m: 3000 }),
+    ]
+    expect(treadmillShare(runs, null)).toEqual({ count: 1, totalCount: 2, km: 3, totalKm: 8 })
+  })
+
+  it('buckets split minutes into pace zones', () => {
+    const runs = [
+      runFx(at(0), {
+        splits: [
+          { km: 1, seconds: 280 }, // <5:00
+          { km: 2, seconds: 330 }, // 5–6
+          { km: 3, seconds: 400 }, // 6–7
+          { km: 4, seconds: 500 }, // >7
+          { km: 5, seconds: 320 }, // 5–6
+        ],
+      }),
+    ]
+    const zones = paceZones(runs, null)
+    expect(zones.map((z) => z.label)).toEqual(['<5:00', '5:00–6:00', '6:00–7:00', '>7:00'])
+    expect(zones[0].minutes).toBeCloseTo(280 / 60, 5)
+    expect(zones[1].minutes).toBeCloseTo(650 / 60, 5)
+    expect(zones[2].minutes).toBeCloseTo(400 / 60, 5)
+    expect(zones[3].minutes).toBeCloseTo(500 / 60, 5)
+    expect(paceZones([], null).every((z) => z.minutes === 0)).toBe(true)
   })
 })
