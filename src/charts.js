@@ -1,0 +1,113 @@
+// Pure series computations for the statistics page. Weeks are ISO-ish local
+// Monday buckets keyed by their start millis.
+
+const WEEK_MS = 7 * 24 * 3600 * 1000
+
+export function weekStart(ms) {
+  const d = new Date(ms)
+  d.setHours(0, 0, 0, 0)
+  const day = (d.getDay() + 6) % 7 // Monday = 0
+  return d.getTime() - day * 24 * 3600 * 1000
+}
+
+export function weekLabel(ms) {
+  return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function weeksBetween(fromMs, toMs) {
+  const weeks = []
+  for (let w = weekStart(fromMs); w <= toMs; w += WEEK_MS) weeks.push(w)
+  return weeks
+}
+
+function inRange(w, sinceMs) {
+  return !sinceMs || w.started_at >= sinceMs
+}
+
+/** Weekly total lifted volume (sum reps*weight) from strength workouts. */
+export function weeklyVolume(workouts, sinceMs, nowMs) {
+  const filtered = workouts.filter((w) => inRange(w, sinceMs))
+  if (!filtered.length) return { labels: [], values: [] }
+  const byWeek = new Map()
+  for (const w of filtered) {
+    const key = weekStart(w.started_at)
+    const vol = w.entries.reduce((sum, e) => sum + e.reps * e.weight, 0)
+    byWeek.set(key, (byWeek.get(key) || 0) + vol)
+  }
+  const first = Math.min(...byWeek.keys())
+  const weeks = weeksBetween(sinceMs || first, nowMs)
+  return { labels: weeks.map(weekLabel), values: weeks.map((k) => Math.round(byWeek.get(k) || 0)) }
+}
+
+/** Per-session max weight for one move; x = session date. */
+export function moveProgression(workouts, moveName, sinceMs) {
+  const points = []
+  for (const w of workouts.filter((x) => inRange(x, sinceMs))) {
+    const weights = w.entries.filter((e) => e.move_name === moveName && e.weight > 0).map((e) => e.weight)
+    if (weights.length) points.push([w.started_at, Math.max(...weights)])
+  }
+  points.sort((a, b) => a[0] - b[0])
+  return points
+}
+
+export function moveNamesInHistory(workouts) {
+  const names = new Set()
+  for (const w of workouts) for (const e of w.entries) names.add(e.move_name)
+  return [...names].sort()
+}
+
+/** Weekly counts of strength + HIIT sessions. */
+export function weeklyFrequency(workouts, hiitWorkouts, sinceMs, nowMs) {
+  const all = [
+    ...workouts.filter((w) => inRange(w, sinceMs)).map((w) => ({ t: w.started_at, kind: 'strength' })),
+    ...hiitWorkouts.filter((w) => inRange(w, sinceMs)).map((w) => ({ t: w.started_at, kind: 'hiit' })),
+  ]
+  if (!all.length) return { labels: [], strength: [], hiit: [] }
+  const first = Math.min(...all.map((x) => x.t))
+  const weeks = weeksBetween(sinceMs || first, nowMs)
+  const strength = new Map()
+  const hiit = new Map()
+  for (const x of all) {
+    const key = weekStart(x.t)
+    const m = x.kind === 'strength' ? strength : hiit
+    m.set(key, (m.get(key) || 0) + 1)
+  }
+  return {
+    labels: weeks.map(weekLabel),
+    strength: weeks.map((k) => strength.get(k) || 0),
+    hiit: weeks.map((k) => hiit.get(k) || 0),
+  }
+}
+
+/** Set counts per movement group across strength history. */
+export function groupComposition(workouts, moves, sinceMs) {
+  const groupByMove = new Map(moves.map((m) => [m.name.toLowerCase(), m.movement_group || 'LEGS']))
+  const counts = { LEGS: 0, PUSH: 0, PULL: 0 }
+  for (const w of workouts.filter((x) => inRange(x, sinceMs))) {
+    for (const e of w.entries) {
+      const g = groupByMove.get(e.move_name.toLowerCase()) || 'LEGS'
+      counts[g] = (counts[g] || 0) + 1
+    }
+  }
+  return counts
+}
+
+/** Weekly HIIT work vs rest seconds. */
+export function hiitWorkRest(hiitWorkouts, sinceMs, nowMs) {
+  const filtered = hiitWorkouts.filter((w) => inRange(w, sinceMs))
+  if (!filtered.length) return { labels: [], work: [], rest: [] }
+  const first = Math.min(...filtered.map((w) => w.started_at))
+  const weeks = weeksBetween(sinceMs || first, nowMs)
+  const work = new Map()
+  const rest = new Map()
+  for (const w of filtered) {
+    const key = weekStart(w.started_at)
+    work.set(key, (work.get(key) || 0) + (w.total_activity_seconds || 0))
+    rest.set(key, (rest.get(key) || 0) + (w.total_rest_seconds || 0))
+  }
+  return {
+    labels: weeks.map(weekLabel),
+    work: weeks.map((k) => Math.round((work.get(k) || 0) / 60)),
+    rest: weeks.map((k) => Math.round((rest.get(k) || 0) / 60)),
+  }
+}
