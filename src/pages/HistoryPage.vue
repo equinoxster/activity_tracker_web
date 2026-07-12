@@ -3,7 +3,7 @@
     <div class="row items-center q-gutter-sm q-mb-md">
       <div class="text-h6">History</div>
       <q-space />
-      <q-select v-model="typeFilter" :options="['All', 'Strength', 'HIIT']" dense outlined style="width: 130px" />
+      <q-select v-model="typeFilter" :options="['All', 'Strength', 'HIIT', 'Run']" dense outlined style="width: 130px" />
       <q-select v-model="monthFilter" :options="monthOptions" dense outlined clearable label="Month" style="width: 170px" />
     </div>
 
@@ -11,11 +11,11 @@
       <q-expansion-item v-for="item in filtered" :key="item.kind + item.started_at">
         <template #header>
           <q-item-section avatar>
-            <q-icon :name="item.kind === 'hiit' ? 'timer' : 'fitness_center'" />
+            <q-icon :name="item.kind === 'hiit' ? 'timer' : item.kind === 'run' ? 'directions_run' : 'fitness_center'" />
           </q-item-section>
           <q-item-section>
             <q-item-label>{{ headerFor(item) }}</q-item-label>
-            <q-item-label caption>{{ formatDate(item.started_at) }} · {{ formatDuration(item.duration_seconds) }}</q-item-label>
+            <q-item-label caption>{{ formatDate(item.started_at) }} · {{ formatDuration(item.kind === 'run' ? item.duration_s : item.duration_seconds) }}</q-item-label>
           </q-item-section>
           <q-item-section side>
             <q-btn flat dense icon="delete" color="negative" @click.stop="confirmDelete(item)" />
@@ -43,6 +43,29 @@
           </q-card-section>
         </q-card>
 
+        <q-card v-else-if="item.kind === 'run'">
+          <q-card-section>
+            <div class="text-caption q-mb-sm">
+              {{ (item.distance_m / 1000).toFixed(2) }} km · {{ formatDuration(item.duration_s) }} ·
+              pace {{ formatPace(item.avg_pace_s_per_km) }} · max {{ (item.max_speed_mps * 3.6).toFixed(1) }} km/h
+              <span v-if="item.route_tag"> · {{ item.route_tag }}</span>
+              <q-btn flat dense size="sm" icon="edit" class="q-ml-sm" @click="editRunTag(item)" />
+            </div>
+            <q-markup-table v-if="(item.splits || []).length" dense flat class="q-mb-sm" style="max-width: 260px">
+              <thead>
+                <tr><th class="text-left">km</th><th class="text-left">Time</th></tr>
+              </thead>
+              <tbody>
+                <tr v-for="s in item.splits" :key="s.km">
+                  <td>{{ s.km }}</td>
+                  <td>{{ formatSplit(s.seconds) }}</td>
+                </tr>
+              </tbody>
+            </q-markup-table>
+            <RunMap v-if="(item.points || []).length >= 2" :points="item.points" />
+          </q-card-section>
+        </q-card>
+
         <q-card v-else>
           <q-card-section class="text-caption">
             {{ item.template_name }} — {{ item.round_count }} rounds,
@@ -52,6 +75,19 @@
         </q-card>
       </q-expansion-item>
     </q-list>
+
+    <q-dialog v-model="runTagEditor.open">
+      <q-card style="width: 320px">
+        <q-card-section class="text-h6">Edit route tag</q-card-section>
+        <q-card-section>
+          <q-input v-model="runTagEditor.tag" label="Route tag (same tag = same route)" outlined dense />
+        </q-card-section>
+        <q-card-actions align="right">
+          <q-btn flat label="Cancel" v-close-popup />
+          <q-btn color="primary" label="Save" @click="saveRunTag" v-close-popup />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
 
     <q-dialog v-model="entryEditor.open">
       <q-card style="width: 320px">
@@ -74,6 +110,7 @@
 import { computed, ref } from 'vue'
 import { useQuasar } from 'quasar'
 import { useDatasetStore } from '../stores/dataset'
+import RunMap from '../components/RunMap.vue'
 
 const dataset = useDatasetStore()
 const $q = useQuasar()
@@ -83,7 +120,8 @@ const monthFilter = ref(null)
 const all = computed(() => {
   const strength = dataset.data.workouts.map((w) => ({ ...w, kind: 'strength' }))
   const hiit = dataset.data.hiit_workouts.map((w) => ({ ...w, kind: 'hiit' }))
-  return [...strength, ...hiit].sort((a, b) => b.started_at - a.started_at)
+  const runs = dataset.data.run_workouts.map((w) => ({ ...w, kind: 'run' }))
+  return [...strength, ...hiit, ...runs].sort((a, b) => b.started_at - a.started_at)
 })
 
 const monthOptions = computed(() => {
@@ -96,6 +134,7 @@ const filtered = computed(() =>
   all.value.filter((w) => {
     if (typeFilter.value === 'Strength' && w.kind !== 'strength') return false
     if (typeFilter.value === 'HIIT' && w.kind !== 'hiit') return false
+    if (typeFilter.value === 'Run' && w.kind !== 'run') return false
     if (monthFilter.value && monthLabel(w.started_at) !== monthFilter.value) return false
     return true
   }),
@@ -113,6 +152,11 @@ function formatDuration(s) {
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`
 }
 function headerFor(item) {
+  if (item.kind === 'run') {
+    const label = item.activity_type === 'walking' ? 'Walk' : 'Run'
+    const tag = item.route_tag ? ` · ${item.route_tag}` : ''
+    return `${label} — ${(item.distance_m / 1000).toFixed(2)} km${tag}`
+  }
   if (item.kind === 'hiit') return `HIIT — ${item.template_name}`
   const moves = new Set(item.entries.map((e) => e.move_name))
   return `Workout — ${moves.size} moves, ${item.entries.length} sets`
@@ -125,8 +169,30 @@ function confirmDelete(item) {
     cancel: true,
   }).onOk(() => {
     if (item.kind === 'hiit') dataset.deleteHiitWorkout(item.started_at)
+    else if (item.kind === 'run') dataset.deleteRunWorkout(item.started_at)
     else dataset.deleteWorkout(item.started_at)
   })
+}
+
+const runTagEditor = ref({ open: false, startedAt: 0, tag: '' })
+
+function editRunTag(item) {
+  runTagEditor.value = { open: true, startedAt: item.started_at, tag: item.route_tag || '' }
+}
+
+function saveRunTag() {
+  dataset.updateRunWorkout(runTagEditor.value.startedAt, { route_tag: runTagEditor.value.tag.trim() })
+}
+
+function formatPace(secPerKm) {
+  if (!secPerKm || !Number.isFinite(secPerKm)) return '–:––'
+  const total = Math.round(secPerKm)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} /km`
+}
+
+function formatSplit(seconds) {
+  const s = Math.round(seconds)
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
 const entryEditor = ref({ open: false, startedAt: 0, index: -1, reps: 0, weight: 0, duration: 0 })

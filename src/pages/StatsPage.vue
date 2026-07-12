@@ -88,6 +88,52 @@
           </q-card-section>
         </q-card>
       </div>
+
+      <div class="col-12 col-md-6">
+        <q-card flat bordered>
+          <q-card-section>
+            <div class="text-subtitle2">Run distance per week (km)</div>
+            <v-chart :option="runDistanceOption" autoresize style="height: 260px" />
+          </q-card-section>
+        </q-card>
+      </div>
+
+      <div class="col-12 col-md-6">
+        <q-card flat bordered>
+          <q-card-section>
+            <div class="row items-center q-mb-sm">
+              <div class="text-subtitle2">Route progression</div>
+              <q-space />
+              <q-select
+                v-model="selectedRoute" :options="routeOptions" dense outlined clearable
+                label="Route" style="width: 180px"
+              />
+            </div>
+            <template v-if="attempts.length">
+              <div class="text-caption q-mb-sm">
+                {{ attempts.length }} attempts ·
+                best {{ formatRunTime(bestAttempt.duration_s) }}
+                ({{ new Date(bestAttempt.started_at).toLocaleDateString() }})
+              </div>
+              <v-chart v-if="attempts.length >= 2" :option="routeOption" autoresize style="height: 200px" />
+              <q-markup-table dense flat>
+                <thead>
+                  <tr><th class="text-left">Date</th><th class="text-left">Time</th><th class="text-left">Pace</th></tr>
+                </thead>
+                <tbody>
+                  <tr v-for="a in [...attempts].reverse()" :key="a.started_at"
+                      :class="a.started_at === bestAttempt.started_at ? 'text-positive' : ''">
+                    <td>{{ new Date(a.started_at).toLocaleDateString() }}</td>
+                    <td>{{ formatRunTime(a.duration_s) }}</td>
+                    <td>{{ formatRunPace(a.avg_pace_s_per_km) }}</td>
+                  </tr>
+                </tbody>
+              </q-markup-table>
+            </template>
+            <div v-else class="text-caption text-grey">Tag runs with a route name to compare attempts.</div>
+          </q-card-section>
+        </q-card>
+      </div>
     </div>
   </q-page>
 </template>
@@ -111,6 +157,9 @@ import {
   groupComposition,
   hiitWorkRest,
   bodyWeightSeries,
+  weeklyRunDistance,
+  routeAttempts,
+  routeTags,
 } from '../charts'
 
 use([CanvasRenderer, BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent])
@@ -242,6 +291,56 @@ const compositionOption = computed(() => {
     ],
   }
 })
+
+const runDistanceOption = computed(() => {
+  const { labels, values } = weeklyRunDistance(dataset.data.run_workouts, sinceMs.value, Date.now())
+  return {
+    tooltip: { trigger: 'axis' },
+    grid: { left: 48, right: 16, top: 16, bottom: 28 },
+    xAxis: { type: 'category', data: labels, ...axisStyle },
+    yAxis: { type: 'value', ...axisStyle },
+    series: [{ type: 'line', data: values, color: YELLOW, lineStyle: { width: 2 }, symbolSize: 8, areaStyle: { opacity: 0.08 } }],
+  }
+})
+
+const routeOptions = computed(() => routeTags(dataset.data.run_workouts))
+const selectedRoute = ref(null)
+watch(routeOptions, (opts) => {
+  if (!selectedRoute.value && opts.length) selectedRoute.value = opts[0]
+}, { immediate: true })
+
+const attempts = computed(() =>
+  selectedRoute.value ? routeAttempts(dataset.data.run_workouts, selectedRoute.value) : [])
+const bestAttempt = computed(() =>
+  attempts.value.length ? attempts.value.reduce((a, b) => (b.duration_s < a.duration_s ? b : a)) : null)
+
+const routeOption = computed(() => ({
+  tooltip: { trigger: 'axis' },
+  grid: { left: 48, right: 16, top: 16, bottom: 28 },
+  xAxis: { type: 'time', ...axisStyle },
+  yAxis: { type: 'value', name: 'min', scale: true, ...axisStyle },
+  series: [{
+    type: 'line',
+    data: attempts.value.map((a) => [a.started_at, +(a.duration_s / 60).toFixed(1)]),
+    color: BLUE,
+    lineStyle: { width: 2 },
+    symbolSize: 8,
+  }],
+}))
+
+function formatRunTime(seconds) {
+  const s = Math.round(seconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`
+}
+
+function formatRunPace(secPerKm) {
+  if (!secPerKm || !Number.isFinite(secPerKm)) return '–:––'
+  const total = Math.round(secPerKm)
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} /km`
+}
 
 const hiitOption = computed(() => {
   const { labels, work, rest } = hiitWorkRest(dataset.data.hiit_workouts, sinceMs.value, Date.now())
