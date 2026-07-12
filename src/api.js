@@ -4,6 +4,7 @@ export const TOKEN_KEY = 'tc_token'
 export const USERNAME_KEY = 'tc_username'
 export const ROLE_KEY = 'tc_role'
 export const WEIGHT_UNIT_KEY = 'tc_weight_unit'
+export const HEIGHT_UNIT_KEY = 'tc_height_unit'
 
 export const api = axios.create({ baseURL: '' })
 
