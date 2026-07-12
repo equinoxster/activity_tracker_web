@@ -1,6 +1,8 @@
 // Pure helpers for sync contract v3 — kept free of Vue/axios so Vitest covers
 // them directly. Mirrors the Android app's SyncMeta rules exactly.
 
+import type { Dataset, Tombstone, Unstamped } from '../types'
+
 export const ENTITY = {
   MOVE: 'move',
   WORKOUT_TEMPLATE: 'workout_template',
@@ -12,13 +14,15 @@ export const ENTITY = {
   BODY_WEIGHT: 'body_weight',
   BLOOD_PRESSURE: 'blood_pressure',
   RUN_WORKOUT: 'run_workout',
-}
+} as const
 
-export const nameKey = (name) => name.trim().toLowerCase()
-export const startedAtKey = (startedAt) => String(startedAt)
+export type EntityType = (typeof ENTITY)[keyof typeof ENTITY]
+
+export const nameKey = (name: string): string => name.trim().toLowerCase()
+export const startedAtKey = (startedAt: number): string => String(startedAt)
 export const ACTIVE_REGIME_KEY = 'active'
 
-export function emptyDataset() {
+export function emptyDataset(): Dataset {
   return {
     moves: [],
     workout_templates: [],
@@ -36,7 +40,12 @@ export function emptyDataset() {
 }
 
 /** Merge a tombstone into the list, keeping the max deleted_at per (entity, key). */
-export function recordTombstone(tombstones, entity, key, deletedAt) {
+export function recordTombstone(
+  tombstones: Tombstone[],
+  entity: EntityType,
+  key: string,
+  deletedAt: number,
+): Tombstone[] {
   const existing = tombstones.find((t) => t.entity === entity && t.key === key)
   if (existing) {
     existing.deleted_at = Math.max(existing.deleted_at, deletedAt)
@@ -47,8 +56,13 @@ export function recordTombstone(tombstones, entity, key, deletedAt) {
 }
 
 /** Replace-or-append an item in a list matched by predicate, stamping updated_at. */
-export function upsertStamped(list, matches, item, now) {
-  const stamped = { ...item, updated_at: now }
+export function upsertStamped<T extends { updated_at: number }>(
+  list: T[],
+  matches: (item: T) => boolean,
+  item: Unstamped<T>,
+  now: number,
+): T {
+  const stamped = { ...item, updated_at: now } as T
   const idx = list.findIndex(matches)
   if (idx >= 0) list.splice(idx, 1, stamped)
   else list.push(stamped)
