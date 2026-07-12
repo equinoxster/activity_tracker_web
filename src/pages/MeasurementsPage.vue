@@ -22,7 +22,7 @@
               <q-input v-model="weightDate" dense outlined type="date" style="width: 160px" />
               <q-btn color="primary" label="Save" @click="addWeight" />
             </div>
-            <v-chart v-if="weightPairs.length >= 2" :option="bodyWeightOption" autoresize style="height: 220px" />
+            <v-chart v-if="weightPairs.length >= 1" :option="bodyWeightOption" autoresize style="height: 220px" />
             <q-expansion-item v-if="weightHistory.length" dense :label="`History (${weightHistory.length})`">
               <q-list dense>
                 <q-item v-for="entry in weightHistory" :key="entry.date">
