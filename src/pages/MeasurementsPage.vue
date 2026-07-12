@@ -23,6 +23,9 @@
               <q-btn color="primary" label="Save" @click="addWeight" />
             </div>
             <v-chart v-if="weightPairs.length >= 1" :option="bodyWeightOption" autoresize style="height: 220px" />
+            <div v-if="weightRate !== null" class="text-caption q-mt-xs">
+              Trend: {{ formatWeightRate(weightRate) }} per week (last 28 days)
+            </div>
             <q-expansion-item v-if="weightHistory.length" dense :label="`History (${weightHistory.length})`">
               <q-list dense>
                 <q-item v-for="entry in weightHistory" :key="entry.date">
@@ -66,6 +69,10 @@
               BMI {{ bmiValue.toFixed(1) }} · {{ bmiCategory(bmiValue) }}
             </div>
             <div v-else class="text-grey">Add weight and height to see BMI.</div>
+            <v-chart v-if="bmiSeries.length >= 2" :option="bmiOption" autoresize style="height: 180px" />
+            <div v-else-if="bmiValue !== null" class="text-caption text-grey q-mt-sm">
+              Log more weight entries to see the BMI trend.
+            </div>
           </q-card-section>
         </q-card>
       </div>
@@ -88,6 +95,22 @@
             </div>
             <v-chart v-if="bpSeries.labels.length >= 2" :option="bloodPressureOption" autoresize
               style="height: 240px" />
+            <div v-if="bpBand !== null" class="text-caption q-mt-xs">
+              {{ Math.round(bpBand) }}% of readings in the normal band (&lt;130/85)
+            </div>
+            <template v-if="bpWeeklyRows.length">
+              <div class="text-caption text-weight-medium q-mt-md q-mb-xs">Weekly averages (AM / PM)</div>
+              <v-chart v-if="bpWeeklyRows.length >= 2" :option="bpWeeklyOption" autoresize style="height: 220px" />
+              <q-list dense>
+                <q-item v-for="row in bpWeeklyRows.slice(0, 8)" :key="row.week" dense>
+                  <q-item-section>{{ weekTitle(row.week) }}</q-item-section>
+                  <q-item-section side>
+                    {{ row.amSys !== null ? `AM ${row.amSys}/${row.amDia}` : 'AM —' }} ·
+                    {{ row.pmSys !== null ? `PM ${row.pmSys}/${row.pmDia}` : 'PM —' }} · {{ row.n }}×
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </template>
             <q-expansion-item v-if="bpHistory.length" dense :label="`History (${bpHistory.length})`">
               <q-list dense>
                 <q-item v-for="entry in bpHistory" :key="`${entry.date}|${entry.slot}`">
@@ -132,6 +155,21 @@
           </q-card-section>
         </q-card>
       </div>
+
+      <div class="col-12 col-md-6">
+        <q-card flat bordered>
+          <q-card-section>
+            <div class="text-subtitle2 q-mb-sm">Weight vs waist (indexed)</div>
+            <template v-if="weightWaist">
+              <v-chart :option="weightWaistOption" autoresize style="height: 220px" />
+              <div class="text-caption text-grey q-mt-xs">Both series start at 100 where they first overlap.</div>
+            </template>
+            <div v-else class="text-caption text-grey">
+              Log overlapping weight and waist entries to compare the trends.
+            </div>
+          </q-card-section>
+        </q-card>
+      </div>
     </div>
   </q-page>
 </template>
@@ -149,6 +187,15 @@ import { WEIGHT_UNIT_KEY, HEIGHT_UNIT_KEY } from '../api'
 import { gramsToKg, gramsToLb, parseToGrams, formatWeight } from '../weight'
 import { bmi, bmiCategory, cmToFeetInches, feetInchesToCm, formatHeight } from '../height'
 import { bodyWeightSeries, bloodPressureSeries, girthSeries } from '../charts'
+import {
+  rollingWeight,
+  weightSlopePerWeek,
+  indexedPair,
+  bpWeekly,
+  bpNormalShare,
+  bpPulseSeries,
+  bmiTrend,
+} from '../statsCalc'
 import { formatGirth, parseToMm } from '../girth'
 import type { BloodPressure, BloodPressureSlot, BodyGirth, BodyWeight } from '../types'
 
@@ -161,6 +208,7 @@ const $q = useQuasar()
 const AQUA = '#1baf7a'
 const RED = '#d64545'
 const BLUE = '#2a78d6'
+const YELLOW = '#eda100'
 
 const axisStyle = {
   axisLine: { lineStyle: { color: '#8a8f98' } },
@@ -203,35 +251,62 @@ const areaGradient = (hex: string) => ({
   ],
 })
 
+const toDisplayWeight = (g: number) => +(useKg.value ? gramsToKg(g) : gramsToLb(g)).toFixed(1)
+
+const rollingPairs = computed(() => rollingWeight(dataset.data.body_weights))
+
 const bodyWeightOption = computed(() => ({
   tooltip: {
     trigger: 'axis',
-    formatter: (params: { value: [number, number] }[]) => {
-      const [t, v] = params[0]!.value
-      return `${new Date(t).toLocaleDateString()} — ${v} ${unit.value}`
+    formatter: (params: Array<{ seriesName: string; value: [number, number] }>) => {
+      const [t] = params[0]!.value
+      const rows = params.map((p) => `${p.seriesName}: ${p.value[1]} ${unit.value}`).join('<br/>')
+      return `${new Date(t).toLocaleDateString()}<br/>${rows}`
     },
   },
-  grid: { left: 60, right: 16, top: 16, bottom: 28 },
+  legend: { data: ['Weight', '7-day avg'], bottom: 0 },
+  grid: { left: 60, right: 16, top: 16, bottom: 52 },
   xAxis: { type: 'time', ...axisStyle },
   yAxis: { type: 'value', scale: true, ...axisStyle },
-  series: [{
-    type: 'line',
-    smooth: true,
-    data: weightPairs.value.map(([t, g]) => [t, +(useKg.value ? gramsToKg(g) : gramsToLb(g)).toFixed(1)]),
-    color: AQUA,
-    lineStyle: { width: 2 },
-    symbolSize: 8,
-    areaStyle: { color: areaGradient(AQUA) },
-    markPoint: {
-      symbolSize: 44,
-      label: { fontSize: 10 },
-      data: [
-        { type: 'min', name: 'Min' },
-        { type: 'max', name: 'Max' },
-      ],
+  series: [
+    {
+      name: 'Weight',
+      type: 'line',
+      smooth: true,
+      data: weightPairs.value.map(([t, g]) => [t, toDisplayWeight(g)]),
+      color: AQUA,
+      lineStyle: { width: 2 },
+      symbolSize: 8,
+      areaStyle: { color: areaGradient(AQUA) },
+      markPoint: {
+        symbolSize: 44,
+        label: { fontSize: 10 },
+        data: [
+          { type: 'min', name: 'Min' },
+          { type: 'max', name: 'Max' },
+        ],
+      },
     },
-  }],
+    {
+      name: '7-day avg',
+      type: 'line',
+      smooth: true,
+      data: rollingPairs.value.map(([t, g]) => [t, toDisplayWeight(g)]),
+      color: BLUE,
+      lineStyle: { width: 2, type: 'dashed' },
+      symbol: 'none',
+    },
+  ],
 }))
+
+// Least-squares slope over the last 28 days, in grams/week (display converts).
+const weightRate = computed(() => weightSlopePerWeek(dataset.data.body_weights, Date.now()))
+
+function formatWeightRate(gramsPerWeek: number): string {
+  const value = useKg.value ? gramsPerWeek / 1000 : gramsToLb(gramsPerWeek)
+  const sign = value >= 0 ? '+' : '−'
+  return `${sign}${Math.abs(value).toFixed(2)} ${unit.value}`
+}
 
 // ── height & BMI ──
 const heightUnit = ref(localStorage.getItem(HEIGHT_UNIT_KEY) === 'ftin' ? 'ftin' : 'cm')
@@ -277,6 +352,24 @@ const bmiValue = computed(() => {
   if (!latest || !heightCm.value) return null
   return bmi(latest.grams, heightCm.value)
 })
+
+const bmiSeries = computed(() => bmiTrend(dataset.data.body_weights, heightCm.value))
+
+const bmiOption = computed(() => ({
+  tooltip: { trigger: 'axis' },
+  grid: { left: 44, right: 16, top: 16, bottom: 28 },
+  xAxis: { type: 'time', ...axisStyle },
+  yAxis: { type: 'value', scale: true, ...axisStyle },
+  series: [{
+    type: 'line',
+    smooth: true,
+    data: bmiSeries.value,
+    color: AQUA,
+    lineStyle: { width: 2 },
+    symbolSize: 8,
+    areaStyle: { color: areaGradient(AQUA) },
+  }],
+}))
 
 // ── blood pressure ──
 const bpDate = ref(new Date().toISOString().slice(0, 10))
@@ -344,6 +437,31 @@ const girthHistory = computed(() =>
     (a, b) => b.date.localeCompare(a.date) || a.kind.localeCompare(b.kind),
   ))
 
+// ── weight vs waist, indexed to 100 at the overlap start (no dual axes) ──
+const weightWaist = computed(() => indexedPair(weightPairs.value, waistPairs.value))
+
+const weightWaistOption = computed(() => {
+  const pair = weightWaist.value
+  const round = (points: Array<[number, number]>) => points.map(([t, v]) => [t, +v.toFixed(1)])
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['Weight', 'Waist'] },
+    grid: { left: 48, right: 16, top: 40, bottom: 28 },
+    xAxis: { type: 'time', ...axisStyle },
+    yAxis: { type: 'value', scale: true, ...axisStyle },
+    series: [
+      {
+        name: 'Weight', type: 'line', smooth: true, data: pair ? round(pair.a) : [],
+        color: AQUA, lineStyle: { width: 2 }, symbolSize: 8,
+      },
+      {
+        name: 'Waist', type: 'line', smooth: true, data: pair ? round(pair.b) : [],
+        color: RED, lineStyle: { width: 2 }, symbolSize: 8,
+      },
+    ],
+  }
+})
+
 const girthOption = computed(() => {
   const toDisplay = ([t, mm]: [number, number]) =>
     [t, +(useCm.value ? mm / 10 : mm / 25.4).toFixed(1)]
@@ -372,15 +490,53 @@ const bpHistory = computed(() =>
     (a, b) => b.date.localeCompare(a.date) || (a.slot === 'morning' ? 1 : -1) - (b.slot === 'morning' ? 1 : -1),
   ))
 
+const bpPulseLine = computed(() => bpPulseSeries(dataset.data.blood_pressures))
+
 const bloodPressureOption = computed(() => ({
   tooltip: { trigger: 'axis' },
-  legend: { data: ['Systolic', 'Diastolic'] },
+  legend: { data: ['Systolic', 'Diastolic', 'Pulse'] },
   grid: { left: 48, right: 16, top: 40, bottom: 28 },
   xAxis: { type: 'category', data: bpSeries.value.labels, ...axisStyle },
   yAxis: { type: 'value', scale: true, ...axisStyle },
   series: [
     { name: 'Systolic', type: 'line', data: bpSeries.value.systolic, color: RED, lineStyle: { width: 2 }, symbolSize: 8 },
     { name: 'Diastolic', type: 'line', data: bpSeries.value.diastolic, color: BLUE, lineStyle: { width: 2 }, symbolSize: 8 },
+    { name: 'Pulse', type: 'line', data: bpPulseLine.value.pulse, color: YELLOW, lineStyle: { width: 2 }, symbolSize: 8 },
   ],
 }))
+
+// ── BP weekly averages / normal band ──
+const bpWeeklyRows = computed(() => bpWeekly(dataset.data.blood_pressures))
+const bpBand = computed(() => bpNormalShare(dataset.data.blood_pressures))
+
+const weekTitle = (week: string) => {
+  const n = Number(week.split('-W')[1])
+  return Number.isFinite(n) ? `Week ${n}` : week
+}
+
+const bpWeeklyOption = computed(() => {
+  const rows = [...bpWeeklyRows.value].reverse() // oldest → newest for the axis
+  const line = (name: string, data: Array<number | null>, color: string, dashed: boolean) => ({
+    name,
+    type: 'line',
+    data,
+    color,
+    lineStyle: { width: 2, type: dashed ? 'dashed' : 'solid' },
+    symbolSize: 6,
+    connectNulls: true,
+  })
+  return {
+    tooltip: { trigger: 'axis' },
+    legend: { data: ['AM systolic', 'PM systolic', 'AM diastolic', 'PM diastolic'] },
+    grid: { left: 48, right: 16, top: 40, bottom: 28 },
+    xAxis: { type: 'category', data: rows.map((r) => weekTitle(r.week)), ...axisStyle },
+    yAxis: { type: 'value', scale: true, ...axisStyle },
+    series: [
+      line('AM systolic', rows.map((r) => r.amSys), RED, false),
+      line('PM systolic', rows.map((r) => r.pmSys), RED, true),
+      line('AM diastolic', rows.map((r) => r.amDia), BLUE, false),
+      line('PM diastolic', rows.map((r) => r.pmDia), BLUE, true),
+    ],
+  }
+})
 </script>
