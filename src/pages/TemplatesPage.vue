@@ -211,6 +211,12 @@ function addWorkoutEntry() {
     duration_seconds: 0,
   })
 }
+function uuidOfMove(name: string | null): string | null {
+  if (!name) return null
+  const key = name.trim().toLowerCase()
+  return dataset.data.moves.find((m) => m.name.trim().toLowerCase() === key)?.uuid ?? null
+}
+
 function saveWorkoutTemplate() {
   const e = workoutEditor.value
   // Recompute move_idx by consecutive move grouping, mirroring the app's model.
@@ -221,7 +227,7 @@ function saveWorkoutTemplate() {
       idx += 1
       prev = entry.move_name
     }
-    return { ...entry, move_idx: idx }
+    return { ...entry, move_idx: idx, move_uuid: uuidOfMove(entry.move_name) }
   })
   // Drafts may still carry a null move_name; saved unchanged (pre-existing behavior).
   dataset.upsertWorkoutTemplate(
@@ -245,7 +251,7 @@ function openHiitEditor(t?: HiitTemplate) {
 }
 function saveHiitTemplate() {
   const e = hiitEditor.value
-  const rounds = e.rounds.map((r, i) => ({ ...r, round_index: i + 1 }))
+  const rounds = e.rounds.map((r, i) => ({ ...r, round_index: i + 1, move_uuid: uuidOfMove(r.move_name) }))
   // Drafts may still carry a null move_name; saved unchanged (pre-existing behavior).
   dataset.upsertHiitTemplate({
     name: e.name.trim(),

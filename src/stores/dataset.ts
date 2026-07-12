@@ -92,13 +92,25 @@ export const useDatasetStore = defineStore('dataset', {
 
     // ── moves ──
     upsertMove(move: Unstamped<Move>) {
-      upsertStamped(this.data.moves, (m) => nameKey(m.name) === nameKey(move.name), move, Date.now())
+      // Identity is the uuid (contract v4); the name is mutable, so renames
+      // replace the same row instead of duplicating it.
+      const existing = this.data.moves.find((m) =>
+        move.uuid ? m.uuid === move.uuid : nameKey(m.name) === nameKey(move.name),
+      )
+      const uuid = move.uuid ?? existing?.uuid ?? crypto.randomUUID()
+      upsertStamped(
+        this.data.moves,
+        (m) => (m.uuid ? m.uuid === uuid : nameKey(m.name) === nameKey(move.name)),
+        { ...move, uuid },
+        Date.now(),
+      )
       this._markDirty()
     },
     deleteMove(name: string) {
       const key = nameKey(name)
+      const move = this.data.moves.find((m) => nameKey(m.name) === key)
       this.data.moves = this.data.moves.filter((m) => nameKey(m.name) !== key)
-      recordTombstone(this.data.tombstones, ENTITY.MOVE, key, Date.now())
+      recordTombstone(this.data.tombstones, ENTITY.MOVE, move?.uuid ?? key, Date.now())
       this._markDirty()
     },
 

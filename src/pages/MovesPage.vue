@@ -34,7 +34,7 @@
       <q-card style="width: 420px">
         <q-card-section class="text-h6">{{ editing ? 'Edit move' : 'New move' }}</q-card-section>
         <q-card-section class="q-gutter-sm">
-          <q-input v-model="form.name" label="Name" outlined dense :readonly="!!editing" />
+          <q-input v-model="form.name" label="Name" outlined dense />
           <q-select v-model="form.movement_height" :options="['UPPER', 'LOWER', 'CORE']" label="Height" outlined dense />
           <q-select v-model="form.movement_group" :options="['LEGS', 'PUSH', 'PULL']" label="Group" outlined dense />
           <q-select v-model="form.laterality" :options="['BILATERAL', 'UNILATERAL']" label="Laterality" outlined dense />
@@ -96,7 +96,15 @@ function openEditor(move?: Move) {
 }
 
 function save() {
-  dataset.upsertMove({ ...form.value, name: form.value.name.trim() })
+  const trimmed = form.value.name.trim()
+  const clash = dataset.data.moves.find(
+    (m) => m.name.trim().toLowerCase() === trimmed.toLowerCase() && m.uuid !== editing.value?.uuid,
+  )
+  if (clash) {
+    $q.notify({ type: 'negative', message: `A move named "${clash.name}" already exists.` })
+    return
+  }
+  dataset.upsertMove({ ...form.value, name: trimmed, uuid: editing.value?.uuid })
 }
 
 function confirmDelete(move: Move) {

@@ -3,6 +3,7 @@
 // emptyDataset() in src/sync/contract.ts exactly.
 
 export interface Move {
+  uuid?: string
   name: string
   movement_height: string
   movement_group: string
@@ -14,6 +15,7 @@ export interface Move {
 }
 
 export interface WorkoutEntry {
+  move_uuid?: string | null
   move_name: string
   move_idx: number
   set_no: number
@@ -33,6 +35,7 @@ export interface Workout {
 }
 
 export interface TemplateEntry {
+  move_uuid?: string | null
   move_name: string
   move_idx: number
   set_no: number
@@ -49,6 +52,7 @@ export interface WorkoutTemplate {
 }
 
 export interface HiitRound {
+  move_uuid?: string | null
   round_index: number
   move_name: string
   activity_seconds: number
@@ -65,6 +69,7 @@ export interface HiitTemplate {
 }
 
 export interface HiitPhase {
+  move_uuid?: string | null
   phase_index: number
   phase_type: string
   round_index?: number | null

@@ -42,13 +42,28 @@ describe('dataset store', () => {
     expect(store.data.moves[0].weight_note).toBe('b')
   })
 
-  it('records normalized tombstones on delete', () => {
+  it('tombstones move deletes by uuid (v4), falling back to the name key', () => {
     const store = useDatasetStore()
     vi.setSystemTime(42)
     store.upsertMove({ name: ' Push Up ' } as Move)
+    const uuid = store.data.moves[0]!.uuid
+    expect(uuid).toBeTruthy()
     store.deleteMove(' Push Up ')
     expect(store.data.moves).toHaveLength(0)
-    expect(store.data.tombstones).toEqual([{ entity: 'move', key: 'push up', deleted_at: 42 }])
+    expect(store.data.tombstones).toEqual([{ entity: 'move', key: uuid, deleted_at: 42 }])
+  })
+
+  it('renames a move in place when the uuid matches', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(1720000000000)
+    store.upsertMove({ name: 'Squat' } as Move)
+    const uuid = store.data.moves[0]!.uuid
+    vi.setSystemTime(1720000000001)
+    store.upsertMove({ name: 'Back squat', uuid } as Move)
+    expect(store.data.moves).toHaveLength(1)
+    expect(store.data.moves[0]!.name).toBe('Back squat')
+    expect(store.data.moves[0]!.uuid).toBe(uuid)
+    expect(store.data.moves[0]!.updated_at).toBe(1720000000001)
   })
 
   it('workout deletion tombstones by decimal started_at', () => {
