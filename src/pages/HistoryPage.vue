@@ -45,7 +45,12 @@
 
         <q-card v-else-if="item.kind === 'run'">
           <q-card-section>
-            <div class="text-caption q-mb-sm">
+            <div v-if="item.activity_type === 'treadmill'" class="text-caption q-mb-sm">
+              {{ item.distance_m > 0 ? (item.distance_m / 1000).toFixed(2) + ' km' : '—' }} ·
+              {{ formatDuration(item.duration_s) }}
+              <span v-if="item.distance_m > 0"> · pace {{ formatPace(item.avg_pace_s_per_km) }}</span>
+            </div>
+            <div v-else class="text-caption q-mb-sm">
               {{ (item.distance_m / 1000).toFixed(2) }} km · {{ formatDuration(item.duration_s) }} ·
               pace {{ formatPace(item.avg_pace_s_per_km) }} · max {{ (item.max_speed_mps * 3.6).toFixed(1) }} km/h
               <span v-if="item.route_tag"> · {{ item.route_tag }}</span>
@@ -153,7 +158,11 @@ function formatDuration(s) {
 }
 function headerFor(item) {
   if (item.kind === 'run') {
-    const label = item.activity_type === 'walking' ? 'Walk' : 'Run'
+    const label =
+      item.activity_type === 'walking' ? 'Walk' : item.activity_type === 'treadmill' ? 'Treadmill' : 'Run'
+    if (item.activity_type === 'treadmill') {
+      return item.distance_m > 0 ? `${label} — ${(item.distance_m / 1000).toFixed(2)} km` : label
+    }
     const tag = item.route_tag ? ` · ${item.route_tag}` : ''
     return `${label} — ${(item.distance_m / 1000).toFixed(2)} km${tag}`
   }

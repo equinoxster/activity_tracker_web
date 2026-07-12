@@ -150,6 +150,23 @@ export function weeklyRunDistance(runWorkouts, sinceMs, nowMs) {
   return { labels: weeks.map(weekLabel), values: weeks.map((k) => +(byWeek.get(k) || 0).toFixed(1)) }
 }
 
+/** Per-activity totals (running/walking/treadmill order). distanceKm sums entered distances only. */
+export function activityBreakdown(runWorkouts, sinceMs) {
+  const order = { running: 0, walking: 1, treadmill: 2 }
+  const byActivity = new Map()
+  for (const w of runWorkouts.filter((w) => inRange(w, sinceMs))) {
+    const key = w.activity_type || 'running'
+    const row = byActivity.get(key) || { activity: key, count: 0, distanceKm: 0, durationS: 0 }
+    row.count += 1
+    row.distanceKm = +(row.distanceKm + w.distance_m / 1000).toFixed(1)
+    row.durationS += w.duration_s || 0
+    byActivity.set(key, row)
+  }
+  return [...byActivity.values()].sort(
+    (a, b) => (order[a.activity] ?? 3) - (order[b.activity] ?? 3) || a.activity.localeCompare(b.activity),
+  )
+}
+
 /** Attempts for a route tag (case-insensitive), ascending by start time. */
 export function routeAttempts(runWorkouts, tag) {
   const key = String(tag || '').trim().toLowerCase()

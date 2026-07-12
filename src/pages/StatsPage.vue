@@ -61,6 +61,15 @@
           <q-card-section>
             <div class="text-subtitle2">Run distance per week (km)</div>
             <v-chart :option="runDistanceOption" autoresize style="height: 260px" />
+            <q-list v-if="runBreakdown.length" dense class="q-mt-sm">
+              <q-item v-for="row in runBreakdown" :key="row.activity" dense>
+                <q-item-section>{{ activityLabel(row.activity) }}</q-item-section>
+                <q-item-section side>
+                  {{ row.count }} · {{ row.distanceKm > 0 ? row.distanceKm.toFixed(1) + ' km' : '—' }} ·
+                  {{ formatBreakdownDuration(row.durationS) }}
+                </q-item-section>
+              </q-item>
+            </q-list>
           </q-card-section>
         </q-card>
       </div>
@@ -121,6 +130,7 @@ import {
   groupComposition,
   hiitWorkRest,
   weeklyRunDistance,
+  activityBreakdown,
   routeAttempts,
   routeTags,
 } from '../charts'
@@ -212,6 +222,16 @@ const compositionOption = computed(() => {
     ],
   }
 })
+
+const runBreakdown = computed(() => activityBreakdown(dataset.data.run_workouts, sinceMs.value))
+
+const activityLabel = (a) =>
+  a === 'walking' ? 'Walking' : a === 'treadmill' ? 'Treadmill' : a === 'running' ? 'Running' : a
+
+function formatBreakdownDuration(s) {
+  const m = Math.round(s / 60)
+  return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`
+}
 
 const runDistanceOption = computed(() => {
   const { labels, values } = weeklyRunDistance(dataset.data.run_workouts, sinceMs.value, Date.now())

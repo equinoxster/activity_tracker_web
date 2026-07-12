@@ -5,6 +5,7 @@ import {
   routeTags,
   weekStart,
   bloodPressureSeries,
+  activityBreakdown,
 } from '../charts'
 
 const run = (startedAt, distanceM, tag = '') => ({
@@ -57,5 +58,27 @@ describe('bloodPressureSeries', () => {
   it('filters readings older than sinceMs', () => {
     const s = bloodPressureSeries(readings, Date.parse('2026-07-12'))
     expect(s.labels).toEqual(['2026-07-12 am', '2026-07-12 pm'])
+  })
+})
+
+describe('activityBreakdown', () => {
+  const runs = [
+    { started_at: 1000, activity_type: 'running', distance_m: 5000, duration_s: 1500 },
+    { started_at: 2000, activity_type: 'running', distance_m: 4000, duration_s: 1300 },
+    { started_at: 3000, activity_type: 'treadmill', distance_m: 0, duration_s: 1800 },
+    { started_at: 4000, activity_type: 'treadmill', distance_m: 3000, duration_s: 1000 },
+    { started_at: 5000, activity_type: 'walking', distance_m: 2000, duration_s: 1600 },
+  ]
+
+  it('groups by activity in running/walking/treadmill order', () => {
+    const rows = activityBreakdown(runs, 0)
+    expect(rows.map((r) => r.activity)).toEqual(['running', 'walking', 'treadmill'])
+    expect(rows[0]).toEqual({ activity: 'running', count: 2, distanceKm: 9, durationS: 2800 })
+    expect(rows[2]).toEqual({ activity: 'treadmill', count: 2, distanceKm: 3, durationS: 2800 })
+  })
+
+  it('respects sinceMs', () => {
+    const rows = activityBreakdown(runs, 4500)
+    expect(rows).toEqual([{ activity: 'walking', count: 1, distanceKm: 2, durationS: 1600 }])
   })
 })
