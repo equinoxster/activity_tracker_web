@@ -45,12 +45,14 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { useQuasar } from 'quasar'
 import { useAuthStore } from '../stores/auth'
 import { useDatasetStore } from '../stores/dataset'
 
 const auth = useAuthStore()
 const dataset = useDatasetStore()
 const router = useRouter()
+const $q = useQuasar()
 const drawer = ref(true)
 
 const items = computed(() => {
@@ -66,8 +68,17 @@ const items = computed(() => {
 
 onMounted(() => dataset.load())
 
-async function logout() {
-  await auth.logout()
-  router.push('/login')
+function logout() {
+  $q.dialog({
+    title: 'Log out?',
+    message: dataset.dirty
+      ? 'You have unsynced changes — they will be lost if you log out now. Sync first (the cloud chip in the header) or log out anyway.'
+      : 'End this session?',
+    cancel: true,
+    ok: { label: 'Log out', color: dataset.dirty ? 'negative' : 'primary' },
+  }).onOk(async () => {
+    await auth.logout()
+    router.push('/login')
+  })
 }
 </script>
