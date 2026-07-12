@@ -149,18 +149,32 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuasar } from 'quasar'
 import { useDatasetStore } from '../stores/dataset'
+import type {
+  HiitRound,
+  HiitTemplate,
+  RegimeSlot,
+  RegimeTemplate,
+  TemplateEntry,
+  Unstamped,
+  WorkoutTemplate,
+} from '../types'
+
+// Editor drafts allow a null move/template selection until the user picks one.
+type TemplateEntryDraft = Omit<TemplateEntry, 'move_name'> & { move_name: string | null }
+type HiitRoundDraft = Omit<HiitRound, 'move_name'> & { move_name: string | null }
+type RegimeSlotDraft = Omit<RegimeSlot, 'template_name'> & { template_name: string | null }
 
 const dataset = useDatasetStore()
 const $q = useQuasar()
 const tab = ref('workout')
 
 const allMoveNames = computed(() => dataset.data.moves.filter((m) => m.is_enabled).map((m) => m.name))
-const moveNames = ref([])
-function filterMoves(val, update) {
+const moveNames = ref<string[]>([])
+function filterMoves(val: string, update: (fn: () => void) => void) {
   update(() => {
     const needle = val.toLowerCase()
     moveNames.value = allMoveNames.value.filter((n) => n.toLowerCase().includes(needle))
@@ -169,7 +183,7 @@ function filterMoves(val, update) {
 const workoutTemplateNames = computed(() => dataset.data.workout_templates.map((t) => t.name))
 const hiitTemplateNames = computed(() => dataset.data.hiit_templates.map((t) => t.name))
 
-function del(kind, name) {
+function del(kind: string, name: string) {
   $q.dialog({ title: 'Delete template', message: `Delete "${name}" everywhere?`, cancel: true }).onOk(() => {
     if (kind === 'workout') dataset.deleteWorkoutTemplate(name)
     else if (kind === 'hiit') dataset.deleteHiitTemplate(name)
@@ -178,8 +192,10 @@ function del(kind, name) {
 }
 
 // Workout templates
-const workoutEditor = ref({ open: false, name: '', created_at: 0, entries: [] })
-function openWorkoutEditor(t) {
+const workoutEditor = ref<{ open: boolean; name: string; created_at: number; entries: TemplateEntryDraft[] }>(
+  { open: false, name: '', created_at: 0, entries: [] },
+)
+function openWorkoutEditor(t?: WorkoutTemplate) {
   workoutEditor.value = t
     ? { open: true, name: t.name, created_at: t.created_at, entries: t.entries.map((e) => ({ ...e })) }
     : { open: true, name: '', created_at: Date.now(), entries: [] }
@@ -199,7 +215,7 @@ function saveWorkoutTemplate() {
   const e = workoutEditor.value
   // Recompute move_idx by consecutive move grouping, mirroring the app's model.
   let idx = 0
-  let prev = null
+  let prev: string | null = null
   const entries = e.entries.map((entry) => {
     if (entry.move_name !== prev) {
       idx += 1
@@ -207,12 +223,22 @@ function saveWorkoutTemplate() {
     }
     return { ...entry, move_idx: idx }
   })
-  dataset.upsertWorkoutTemplate({ name: e.name.trim(), created_at: e.created_at, entries })
+  // Drafts may still carry a null move_name; saved unchanged (pre-existing behavior).
+  dataset.upsertWorkoutTemplate(
+    { name: e.name.trim(), created_at: e.created_at, entries } as Unstamped<WorkoutTemplate>,
+  )
 }
 
 // HIIT templates
-const hiitEditor = ref({ open: false, name: '', warmup_seconds: 60, cooldown_seconds: 60, created_at: 0, rounds: [] })
-function openHiitEditor(t) {
+const hiitEditor = ref<{
+  open: boolean
+  name: string
+  warmup_seconds: number
+  cooldown_seconds: number
+  created_at: number
+  rounds: HiitRoundDraft[]
+}>({ open: false, name: '', warmup_seconds: 60, cooldown_seconds: 60, created_at: 0, rounds: [] })
+function openHiitEditor(t?: HiitTemplate) {
   hiitEditor.value = t
     ? { open: true, ...JSON.parse(JSON.stringify(t)) }
     : { open: true, name: '', warmup_seconds: 60, cooldown_seconds: 60, created_at: Date.now(), rounds: [] }
@@ -220,18 +246,26 @@ function openHiitEditor(t) {
 function saveHiitTemplate() {
   const e = hiitEditor.value
   const rounds = e.rounds.map((r, i) => ({ ...r, round_index: i + 1 }))
+  // Drafts may still carry a null move_name; saved unchanged (pre-existing behavior).
   dataset.upsertHiitTemplate({
     name: e.name.trim(),
     warmup_seconds: e.warmup_seconds || 0,
     cooldown_seconds: e.cooldown_seconds || 0,
     created_at: e.created_at,
     rounds,
-  })
+  } as Unstamped<HiitTemplate>)
 }
 
 // Regime templates
-const regimeEditor = ref({ open: false, name: '', total_loops: 4, loop_gap_days: 1, created_at: 0, slots: [] })
-function openRegimeEditor(t) {
+const regimeEditor = ref<{
+  open: boolean
+  name: string
+  total_loops: number
+  loop_gap_days: number
+  created_at: number
+  slots: RegimeSlotDraft[]
+}>({ open: false, name: '', total_loops: 4, loop_gap_days: 1, created_at: 0, slots: [] })
+function openRegimeEditor(t?: RegimeTemplate) {
   regimeEditor.value = t
     ? { open: true, ...JSON.parse(JSON.stringify(t)) }
     : { open: true, name: '', total_loops: 4, loop_gap_days: 1, created_at: Date.now(), slots: [] }
@@ -239,12 +273,13 @@ function openRegimeEditor(t) {
 function saveRegimeTemplate() {
   const e = regimeEditor.value
   const slots = e.slots.map((s, i) => ({ ...s, slot_index: i }))
+  // Save is disabled while any slot lacks a template, so template_name is set here.
   dataset.upsertRegimeTemplate({
     name: e.name.trim(),
     total_loops: e.total_loops || 1,
     loop_gap_days: e.loop_gap_days || 0,
     created_at: e.created_at,
     slots,
-  })
+  } as Unstamped<RegimeTemplate>)
 }
 </script>

@@ -4,7 +4,7 @@
       <div class="text-h6">Progress photos</div>
       <q-space />
       <q-input v-model="photoDate" dense outlined type="date" style="width: 160px" />
-      <q-btn color="primary" icon="upload" label="Upload photo" @click="fileInput.click()" />
+      <q-btn color="primary" icon="upload" label="Upload photo" @click="fileInput!.click()" />
       <input
         ref="fileInput" type="file" accept="image/*" style="display: none"
         @change="onFilePicked"
@@ -45,38 +45,41 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, defineComponent, h, onMounted, ref } from 'vue'
+import type { PropType } from 'vue'
 import { useQuasar } from 'quasar'
 import { usePhotosStore } from '../stores/photos'
+import type { RemotePhoto } from '../types'
 
 const photos = usePhotosStore()
 const $q = useQuasar()
-const fileInput = ref(null)
+const fileInput = ref<HTMLInputElement | null>(null)
 const photoDate = ref(new Date().toISOString().slice(0, 10))
-const viewer = ref({ open: false, photo: null, url: '' })
+const viewer = ref<{ open: boolean; photo: RemotePhoto | null; url: string }>({ open: false, photo: null, url: '' })
 
 onMounted(() => photos.load())
 
 const groups = computed(() => {
-  const byMonth = new Map()
+  const byMonth = new Map<string, RemotePhoto[]>()
   for (const p of photos.items) {
     const label = new Date(p.taken_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long' })
     if (!byMonth.has(label)) byMonth.set(label, [])
-    byMonth.get(label).push(p)
+    byMonth.get(label)!.push(p)
   }
   return [...byMonth.entries()].map(([label, items]) => ({ label, items }))
 })
 
-async function onFilePicked(event) {
-  const file = event.target.files?.[0]
-  event.target.value = ''
+async function onFilePicked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
   if (!file) return
   const takenAt = photoDate.value ? Date.parse(photoDate.value + 'T12:00:00') : Date.now()
   await photos.upload(file, takenAt)
 }
 
-async function openPhoto(p) {
+async function openPhoto(p: RemotePhoto) {
   viewer.value = { open: true, photo: p, url: '' }
   viewer.value.url = await photos.ensureUrl(p.id)
 }
@@ -94,13 +97,13 @@ function confirmDelete() {
   })
 }
 
-function formatDate(ms) {
+function formatDate(ms: number) {
   return new Date(ms).toLocaleDateString()
 }
 
 // Small thumb component: lazily fetches its blob URL with the Bearer token.
 const PhotoThumb = defineComponent({
-  props: { photo: { type: Object, required: true } },
+  props: { photo: { type: Object as PropType<RemotePhoto>, required: true } },
   emits: ['open'],
   setup(props, { emit }) {
     const url = ref(photos.urls[props.photo.id] || '')

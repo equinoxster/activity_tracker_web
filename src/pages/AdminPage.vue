@@ -126,15 +126,33 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import type { AxiosError } from 'axios'
+import type { QTableColumn } from 'quasar'
 import { api } from '../api'
 
-const users = ref([])
+// Shapes match the backend admin endpoints (Go time.Time serializes as an
+// RFC 3339 string).
+interface AdminUser {
+  id: number
+  username: string
+  role: string
+  disabled: boolean
+  created_at: string
+}
+
+interface LoginAudit {
+  attempts: Array<{ id: number; at: string; ip: string; username: string; success: boolean }>
+  blocked_ips: Array<{ ip: string; until: string }>
+  locked_accounts: Array<{ username: string; until: string }>
+}
+
+const users = ref<AdminUser[]>([])
 const loading = ref(false)
 const error = ref('')
 
-const columns = [
+const columns: QTableColumn[] = [
   { name: 'id', label: 'ID', field: 'id', align: 'left', sortable: true },
   { name: 'username', label: 'Username', field: 'username', align: 'left', sortable: true },
   { name: 'role', label: 'Role', field: 'role', align: 'left' },
@@ -147,24 +165,24 @@ async function refresh() {
   loading.value = true
   error.value = ''
   try {
-    users.value = (await api.get('/api/admin/users')).data
+    users.value = (await api.get<AdminUser[]>('/api/admin/users')).data
   } catch (e) {
     error.value = friendly(e)
   } finally {
     loading.value = false
   }
 }
-const audit = ref({ attempts: [], blocked_ips: [], locked_accounts: [] })
+const audit = ref<LoginAudit>({ attempts: [], blocked_ips: [], locked_accounts: [] })
 
 async function loadAudit() {
   try {
-    audit.value = (await api.get('/api/admin/login-attempts')).data
+    audit.value = (await api.get<LoginAudit>('/api/admin/login-attempts')).data
   } catch {
     audit.value = { attempts: [], blocked_ips: [], locked_accounts: [] }
   }
 }
 
-function formatTime(t) {
+function formatTime(t: string) {
   return new Date(t).toLocaleString()
 }
 
@@ -173,8 +191,9 @@ onMounted(() => {
   loadAudit()
 })
 
-function friendly(e) {
-  return e.response?.data?.error || e.message
+function friendly(e: unknown) {
+  const err = e as AxiosError<{ error?: string }>
+  return err.response?.data?.error || err.message
 }
 
 const createOpen = ref(false)
@@ -191,24 +210,24 @@ async function createUser() {
 
 const resetOpen = ref(false)
 const deleteOpen = ref(false)
-const target = ref(null)
+const target = ref<AdminUser | null>(null)
 const newPassword = ref('')
 const deleteConfirm = ref('')
 
-function openReset(user) {
+function openReset(user: AdminUser) {
   target.value = user
   newPassword.value = ''
   resetOpen.value = true
 }
 async function resetPassword() {
   try {
-    await api.patch(`/api/admin/users/${target.value.id}`, { password: newPassword.value })
+    await api.patch(`/api/admin/users/${target.value!.id}`, { password: newPassword.value })
   } catch (e) {
     error.value = friendly(e)
   }
 }
 
-async function toggleRole(user) {
+async function toggleRole(user: AdminUser) {
   try {
     await api.patch(`/api/admin/users/${user.id}`, { role: user.role === 'admin' ? 'user' : 'admin' })
     await refresh()
@@ -217,7 +236,7 @@ async function toggleRole(user) {
   }
 }
 
-async function toggleDisabled(user) {
+async function toggleDisabled(user: AdminUser) {
   try {
     await api.patch(`/api/admin/users/${user.id}`, { disabled: !user.disabled })
     await refresh()
@@ -226,14 +245,14 @@ async function toggleDisabled(user) {
   }
 }
 
-function openDelete(user) {
+function openDelete(user: AdminUser) {
   target.value = user
   deleteConfirm.value = ''
   deleteOpen.value = true
 }
 async function deleteUser() {
   try {
-    await api.delete(`/api/admin/users/${target.value.id}`)
+    await api.delete(`/api/admin/users/${target.value!.id}`)
     await refresh()
   } catch (e) {
     error.value = friendly(e)

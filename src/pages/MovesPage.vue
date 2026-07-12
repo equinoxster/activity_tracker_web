@@ -51,15 +51,19 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref } from 'vue'
 import { useQuasar } from 'quasar'
+import type { QTableColumn } from 'quasar'
 import { useDatasetStore } from '../stores/dataset'
+import type { Move, Unstamped } from '../types'
+
+type MoveForm = Unstamped<Move>
 
 const dataset = useDatasetStore()
 const $q = useQuasar()
 
-const columns = [
+const columns: QTableColumn[] = [
   { name: 'name', label: 'Name', field: 'name', align: 'left', sortable: true },
   { name: 'movement_height', label: 'Height', field: 'movement_height', align: 'left' },
   { name: 'movement_group', label: 'Group', field: 'movement_group', align: 'left' },
@@ -70,10 +74,10 @@ const columns = [
 ]
 
 const editorOpen = ref(false)
-const editing = ref(null)
-const form = ref(blankForm())
+const editing = ref<Move | null>(null)
+const form = ref<MoveForm>(blankForm())
 
-function blankForm() {
+function blankForm(): MoveForm {
   return {
     name: '',
     movement_height: 'LOWER',
@@ -85,7 +89,7 @@ function blankForm() {
   }
 }
 
-function openEditor(move) {
+function openEditor(move?: Move) {
   editing.value = move || null
   form.value = move ? { ...move } : blankForm()
   editorOpen.value = true
@@ -95,7 +99,7 @@ function save() {
   dataset.upsertMove({ ...form.value, name: form.value.name.trim() })
 }
 
-function confirmDelete(move) {
+function confirmDelete(move: Move) {
   $q.dialog({
     title: 'Delete move',
     message: `Delete "${move.name}" everywhere? Workouts referencing it keep their history on devices until they sync.`,

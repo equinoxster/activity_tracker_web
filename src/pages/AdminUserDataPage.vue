@@ -95,9 +95,10 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
+import type { AxiosError } from 'axios'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
@@ -107,6 +108,9 @@ import { api } from '../api'
 import { emptyDataset } from '../sync/contract'
 import { weeklyVolume, weeklyFrequency, groupComposition, bodyWeightSeries } from '../charts'
 import { gramsToKg } from '../weight'
+import type { Dataset, HiitWorkout, Workout } from '../types'
+
+type HistoryItem = (Workout & { kind: 'strength' }) | (HiitWorkout & { kind: 'hiit' })
 
 use([CanvasRenderer, BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent])
 
@@ -121,7 +125,7 @@ const ds = ref(emptyDataset())
 const loading = ref(true)
 const error = ref('')
 
-const ranges = [
+const ranges: Array<{ label: string; days: number | null }> = [
   { label: 'Last 90 days', days: 90 },
   { label: 'Last year', days: 365 },
   { label: 'All time', days: null },
@@ -132,22 +136,23 @@ const sinceMs = computed(() => (range.value.days ? Date.now() - range.value.days
 onMounted(async () => {
   try {
     const [dataResp, usersResp] = await Promise.all([
-      api.get(`/api/admin/users/${userId}/sync`),
-      api.get('/api/admin/users'),
+      api.get<Dataset>(`/api/admin/users/${userId}/sync`),
+      api.get<Array<{ id: number; username: string }>>('/api/admin/users'),
     ])
     ds.value = { ...emptyDataset(), ...dataResp.data }
     username.value = usersResp.data.find((u) => String(u.id) === String(userId))?.username || ''
   } catch (e) {
-    error.value = e.response?.status === 404 ? 'No such user.' : e.message
+    const err = e as AxiosError
+    error.value = err.response?.status === 404 ? 'No such user.' : err.message
   } finally {
     loading.value = false
   }
 })
 
-const history = computed(() =>
+const history = computed<HistoryItem[]>(() =>
   [
-    ...ds.value.workouts.map((w) => ({ ...w, kind: 'strength' })),
-    ...ds.value.hiit_workouts.map((w) => ({ ...w, kind: 'hiit' })),
+    ...ds.value.workouts.map((w) => ({ ...w, kind: 'strength' as const })),
+    ...ds.value.hiit_workouts.map((w) => ({ ...w, kind: 'hiit' as const })),
   ].sort((a, b) => b.started_at - a.started_at),
 )
 
@@ -155,7 +160,7 @@ const lastActivity = computed(() =>
   history.value.length ? new Date(history.value[0].started_at).toLocaleDateString() : '—',
 )
 
-function headerFor(item) {
+function headerFor(item: HistoryItem) {
   if (item.kind === 'hiit') return `HIIT — ${item.template_name}`
   const moves = new Set(item.entries.map((e) => e.move_name))
   return `Workout — ${moves.size} moves, ${item.entries.length} sets`

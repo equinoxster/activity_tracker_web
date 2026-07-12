@@ -108,7 +108,7 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuasar } from 'quasar'
 import { use } from 'echarts/core'
@@ -121,6 +121,7 @@ import { WEIGHT_UNIT_KEY, HEIGHT_UNIT_KEY } from '../api'
 import { gramsToKg, gramsToLb, parseToGrams, formatWeight } from '../weight'
 import { bmi, bmiCategory, cmToFeetInches, feetInchesToCm, formatHeight } from '../height'
 import { bodyWeightSeries, bloodPressureSeries } from '../charts'
+import type { BloodPressure, BloodPressureSlot, BodyWeight } from '../types'
 
 use([CanvasRenderer, LineChart, GridComponent, TooltipComponent, LegendComponent])
 
@@ -152,7 +153,7 @@ function addWeight() {
   weightInput.value = ''
 }
 
-function removeWeight(entry) {
+function removeWeight(entry: BodyWeight) {
   $q.dialog({
     title: 'Delete entry?',
     message: `Remove the weight logged on ${entry.date}?`,
@@ -196,7 +197,7 @@ watch(heightCm, (cm) => {
 }, { immediate: true })
 
 function saveHeight() {
-  let cm = null
+  let cm: number | null = null
   if (useCm.value) {
     const raw = heightCmInput.value.trim()
     if (raw) {
@@ -225,7 +226,7 @@ const bmiValue = computed(() => {
 
 // ── blood pressure ──
 const bpDate = ref(new Date().toISOString().slice(0, 10))
-const bpSlot = ref(new Date().getHours() < 12 ? 'morning' : 'evening')
+const bpSlot = ref<BloodPressureSlot>(new Date().getHours() < 12 ? 'morning' : 'evening')
 const bpSystolic = ref('')
 const bpDiastolic = ref('')
 const bpPulse = ref('')
@@ -237,7 +238,7 @@ function addBloodPressure() {
   const pulse = pulseRaw ? Number(pulseRaw) : null
   if (!Number.isInteger(systolic) || systolic <= 0) return
   if (!Number.isInteger(diastolic) || diastolic <= 0) return
-  if (pulseRaw && (!Number.isInteger(pulse) || pulse <= 0)) return
+  if (pulseRaw && (pulse === null || !Number.isInteger(pulse) || pulse <= 0)) return
   if (!bpDate.value) return
   dataset.upsertBloodPressure(bpDate.value, bpSlot.value, systolic, diastolic, pulse)
   bpSystolic.value = ''
@@ -245,7 +246,7 @@ function addBloodPressure() {
   bpPulse.value = ''
 }
 
-function removeBloodPressure(entry) {
+function removeBloodPressure(entry: BloodPressure) {
   $q.dialog({
     title: 'Delete reading?',
     message: `Remove the ${entry.slot} reading from ${entry.date}?`,
@@ -253,7 +254,7 @@ function removeBloodPressure(entry) {
   }).onOk(() => dataset.deleteBloodPressure(entry.date, entry.slot))
 }
 
-const slotLabel = (slot) => (slot === 'morning' ? 'Morning' : 'Evening')
+const slotLabel = (slot: string) => (slot === 'morning' ? 'Morning' : 'Evening')
 
 const bpSeries = computed(() => bloodPressureSeries(dataset.data.blood_pressures, 0))
 const bpHistory = computed(() =>

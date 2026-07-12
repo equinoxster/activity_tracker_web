@@ -61,13 +61,13 @@
                 <tr><th class="text-left">km</th><th class="text-left">Time</th></tr>
               </thead>
               <tbody>
-                <tr v-for="s in item.splits" :key="s.km">
+                <tr v-for="s in item.splits || []" :key="s.km">
                   <td>{{ s.km }}</td>
                   <td>{{ formatSplit(s.seconds) }}</td>
                 </tr>
               </tbody>
             </q-markup-table>
-            <RunMap v-if="(item.points || []).length >= 2" :points="item.points" />
+            <RunMap v-if="(item.points || []).length >= 2" :points="item.points || []" />
           </q-card-section>
         </q-card>
 
@@ -111,21 +111,27 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuasar } from 'quasar'
 import { useDatasetStore } from '../stores/dataset'
 import RunMap from '../components/RunMap.vue'
+import type { HiitWorkout, RunWorkout, Workout } from '../types'
+
+type HistoryItem =
+  | (Workout & { kind: 'strength' })
+  | (HiitWorkout & { kind: 'hiit' })
+  | (RunWorkout & { kind: 'run' })
 
 const dataset = useDatasetStore()
 const $q = useQuasar()
 const typeFilter = ref('All')
-const monthFilter = ref(null)
+const monthFilter = ref<string | null>(null)
 
-const all = computed(() => {
-  const strength = dataset.data.workouts.map((w) => ({ ...w, kind: 'strength' }))
-  const hiit = dataset.data.hiit_workouts.map((w) => ({ ...w, kind: 'hiit' }))
-  const runs = dataset.data.run_workouts.map((w) => ({ ...w, kind: 'run' }))
+const all = computed<HistoryItem[]>(() => {
+  const strength = dataset.data.workouts.map((w) => ({ ...w, kind: 'strength' as const }))
+  const hiit = dataset.data.hiit_workouts.map((w) => ({ ...w, kind: 'hiit' as const }))
+  const runs = dataset.data.run_workouts.map((w) => ({ ...w, kind: 'run' as const }))
   return [...strength, ...hiit, ...runs].sort((a, b) => b.started_at - a.started_at)
 })
 
@@ -145,18 +151,18 @@ const filtered = computed(() =>
   }),
 )
 
-function monthLabel(ms) {
+function monthLabel(ms: number) {
   return new Date(ms).toLocaleDateString(undefined, { year: 'numeric', month: 'long' })
 }
-function formatDate(ms) {
+function formatDate(ms: number) {
   return new Date(ms).toLocaleString()
 }
-function formatDuration(s) {
+function formatDuration(s: number) {
   if (!s) return '0 min'
   const m = Math.round(s / 60)
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`
 }
-function headerFor(item) {
+function headerFor(item: HistoryItem) {
   if (item.kind === 'run') {
     const label =
       item.activity_type === 'walking' ? 'Walk' : item.activity_type === 'treadmill' ? 'Treadmill' : 'Run'
@@ -171,7 +177,7 @@ function headerFor(item) {
   return `Workout — ${moves.size} moves, ${item.entries.length} sets`
 }
 
-function confirmDelete(item) {
+function confirmDelete(item: HistoryItem) {
   $q.dialog({
     title: 'Delete workout',
     message: 'Delete this workout everywhere (all devices, after their next sync)?',
@@ -185,7 +191,7 @@ function confirmDelete(item) {
 
 const runTagEditor = ref({ open: false, startedAt: 0, tag: '' })
 
-function editRunTag(item) {
+function editRunTag(item: RunWorkout) {
   runTagEditor.value = { open: true, startedAt: item.started_at, tag: item.route_tag || '' }
 }
 
@@ -193,20 +199,20 @@ function saveRunTag() {
   dataset.updateRunWorkout(runTagEditor.value.startedAt, { route_tag: runTagEditor.value.tag.trim() })
 }
 
-function formatPace(secPerKm) {
+function formatPace(secPerKm: number | null) {
   if (!secPerKm || !Number.isFinite(secPerKm)) return '–:––'
   const total = Math.round(secPerKm)
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} /km`
 }
 
-function formatSplit(seconds) {
+function formatSplit(seconds: number) {
   const s = Math.round(seconds)
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 }
 
 const entryEditor = ref({ open: false, startedAt: 0, index: -1, reps: 0, weight: 0, duration: 0 })
 
-function editEntry(item, index) {
+function editEntry(item: Workout, index: number) {
   const e = item.entries[index]
   entryEditor.value = {
     open: true,

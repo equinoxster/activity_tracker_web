@@ -86,10 +86,11 @@
               />
             </div>
             <template v-if="attempts.length">
+              <!-- bestAttempt is non-null whenever attempts is non-empty. -->
               <div class="text-caption q-mb-sm">
                 {{ attempts.length }} attempts ·
-                best {{ formatRunTime(bestAttempt.duration_s) }}
-                ({{ new Date(bestAttempt.started_at).toLocaleDateString() }})
+                best {{ formatRunTime(bestAttempt!.duration_s) }}
+                ({{ new Date(bestAttempt!.started_at).toLocaleDateString() }})
               </div>
               <v-chart v-if="attempts.length >= 2" :option="routeOption" autoresize style="height: 200px" />
               <q-markup-table dense flat>
@@ -98,7 +99,7 @@
                 </thead>
                 <tbody>
                   <tr v-for="a in [...attempts].reverse()" :key="a.started_at"
-                      :class="a.started_at === bestAttempt.started_at ? 'text-positive' : ''">
+                      :class="a.started_at === bestAttempt!.started_at ? 'text-positive' : ''">
                     <td>{{ new Date(a.started_at).toLocaleDateString() }}</td>
                     <td>{{ formatRunTime(a.duration_s) }}</td>
                     <td>{{ formatRunPace(a.avg_pace_s_per_km) }}</td>
@@ -114,7 +115,7 @@
   </q-page>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -144,7 +145,7 @@ const BLUE = '#2a78d6'
 const AQUA = '#1baf7a'
 const YELLOW = '#eda100'
 
-const ranges = [
+const ranges: Array<{ label: string; days: number | null }> = [
   { label: 'Last 30 days', days: 30 },
   { label: 'Last 90 days', days: 90 },
   { label: 'Last year', days: 365 },
@@ -154,7 +155,7 @@ const range = ref(ranges[1])
 const sinceMs = computed(() => (range.value.days ? Date.now() - range.value.days * 86400000 : null))
 
 const moveOptions = computed(() => moveNamesInHistory(dataset.data.workouts))
-const selectedMove = ref(null)
+const selectedMove = ref<string | null>(null)
 watch(moveOptions, (opts) => {
   if (!selectedMove.value && opts.length) selectedMove.value = opts[0]
 }, { immediate: true })
@@ -225,10 +226,10 @@ const compositionOption = computed(() => {
 
 const runBreakdown = computed(() => activityBreakdown(dataset.data.run_workouts, sinceMs.value))
 
-const activityLabel = (a) =>
+const activityLabel = (a: string) =>
   a === 'walking' ? 'Walking' : a === 'treadmill' ? 'Treadmill' : a === 'running' ? 'Running' : a
 
-function formatBreakdownDuration(s) {
+function formatBreakdownDuration(s: number) {
   const m = Math.round(s / 60)
   return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`
 }
@@ -245,7 +246,7 @@ const runDistanceOption = computed(() => {
 })
 
 const routeOptions = computed(() => routeTags(dataset.data.run_workouts))
-const selectedRoute = ref(null)
+const selectedRoute = ref<string | null>(null)
 watch(routeOptions, (opts) => {
   if (!selectedRoute.value && opts.length) selectedRoute.value = opts[0]
 }, { immediate: true })
@@ -269,7 +270,7 @@ const routeOption = computed(() => ({
   }],
 }))
 
-function formatRunTime(seconds) {
+function formatRunTime(seconds: number) {
   const s = Math.round(seconds)
   const h = Math.floor(s / 3600)
   const m = Math.floor((s % 3600) / 60)
@@ -277,7 +278,7 @@ function formatRunTime(seconds) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}` : `${m}:${String(sec).padStart(2, '0')}`
 }
 
-function formatRunPace(secPerKm) {
+function formatRunPace(secPerKm: number | null) {
   if (!secPerKm || !Number.isFinite(secPerKm)) return '–:––'
   const total = Math.round(secPerKm)
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')} /km`
