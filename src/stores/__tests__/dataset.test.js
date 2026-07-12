@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+
+vi.mock('../../api', () => ({
+  api: { get: vi.fn(), post: vi.fn() },
+}))
+
+import { api } from '../../api'
+import { useDatasetStore } from '../dataset'
+import { emptyDataset, recordTombstone, nameKey } from '../../sync/contract'
+
+describe('dataset store', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.useFakeTimers()
+    vi.clearAllTimers()
+    api.get.mockReset()
+    api.post.mockReset()
+    api.get.mockResolvedValue({ data: emptyDataset() })
+    api.post.mockResolvedValue({ data: { status: 'ok' } })
+  })
+
+  it('stamps updated_at on upserts', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(1720000000000)
+    store.upsertMove({ name: 'Squat', movement_height: 'LOWER' })
+    expect(store.data.moves).toHaveLength(1)
+    expect(store.data.moves[0].updated_at).toBe(1720000000000)
+    expect(store.dirty).toBe(true)
+  })
+
+  it('replaces an existing item case-insensitively instead of duplicating', () => {
+    const store = useDatasetStore()
+    store.upsertMove({ name: 'Squat', weight_note: 'a' })
+    store.upsertMove({ name: 'SQUAT', weight_note: 'b' })
+    expect(store.data.moves).toHaveLength(1)
+    expect(store.data.moves[0].weight_note).toBe('b')
+  })
+
+  it('records normalized tombstones on delete', () => {
+    const store = useDatasetStore()
+    vi.setSystemTime(42)
+    store.upsertMove({ name: ' Push Up ' })
+    store.deleteMove(' Push Up ')
+    expect(store.data.moves).toHaveLength(0)
+    expect(store.data.tombstones).toEqual([{ entity: 'move', key: 'push up', deleted_at: 42 }])
+  })
+
+  it('workout deletion tombstones by decimal started_at', () => {
+    const store = useDatasetStore()
+    store.data.workouts = [{ started_at: 1720000000001, updated_at: 1 }]
+    vi.setSystemTime(50)
+    store.deleteWorkout(1720000000001)
+    expect(store.data.tombstones[0]).toEqual({
+      entity: 'workout',
+      key: '1720000000001',
+      deleted_at: 50,
+    })
+  })
+
+  it('tombstones merge by max deleted_at', () => {
+    const tombstones = []
+    recordTombstone(tombstones, 'move', 'x', 100)
+    recordTombstone(tombstones, 'move', 'x', 50)
+    expect(tombstones).toEqual([{ entity: 'move', key: 'x', deleted_at: 100 }])
+  })
+
+  it('debounces the push and re-pulls after it', async () => {
+    const store = useDatasetStore()
+    store.upsertMove({ name: 'A' })
+    store.upsertMove({ name: 'B' })
+    expect(api.post).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(api.post).toHaveBeenCalledTimes(1)
+    expect(api.post).toHaveBeenCalledWith('/api/sync', expect.objectContaining({ moves: expect.any(Array) }))
+    expect(api.get).toHaveBeenCalledTimes(1)
+    expect(store.dirty).toBe(false)
+  })
+
+  it('push failure keeps dirty and surfaces the error', async () => {
+    const store = useDatasetStore()
+    api.post.mockRejectedValue(new Error('boom'))
+    store.upsertMove({ name: 'A' })
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(store.error).toContain('boom')
+    expect(store.dirty).toBe(true)
+  })
+
+  it('nameKey matches the contract normalization', () => {
+    expect(nameKey(' Push Up ')).toBe('push up')
+  })
+})

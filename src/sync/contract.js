@@ -1,0 +1,49 @@
+// Pure helpers for sync contract v3 — kept free of Vue/axios so Vitest covers
+// them directly. Mirrors the Android app's SyncMeta rules exactly.
+
+export const ENTITY = {
+  MOVE: 'move',
+  WORKOUT_TEMPLATE: 'workout_template',
+  HIIT_TEMPLATE: 'hiit_template',
+  WORKOUT: 'workout',
+  HIIT_WORKOUT: 'hiit_workout',
+  REGIME_TEMPLATE: 'regime_template',
+  ACTIVE_REGIME: 'active_regime',
+}
+
+export const nameKey = (name) => name.trim().toLowerCase()
+export const startedAtKey = (startedAt) => String(startedAt)
+export const ACTIVE_REGIME_KEY = 'active'
+
+export function emptyDataset() {
+  return {
+    moves: [],
+    workout_templates: [],
+    hiit_templates: [],
+    workouts: [],
+    hiit_workouts: [],
+    regime_templates: [],
+    active_regime: null,
+    tombstones: [],
+  }
+}
+
+/** Merge a tombstone into the list, keeping the max deleted_at per (entity, key). */
+export function recordTombstone(tombstones, entity, key, deletedAt) {
+  const existing = tombstones.find((t) => t.entity === entity && t.key === key)
+  if (existing) {
+    existing.deleted_at = Math.max(existing.deleted_at, deletedAt)
+    return tombstones
+  }
+  tombstones.push({ entity, key, deleted_at: deletedAt })
+  return tombstones
+}
+
+/** Replace-or-append an item in a list matched by predicate, stamping updated_at. */
+export function upsertStamped(list, matches, item, now) {
+  const stamped = { ...item, updated_at: now }
+  const idx = list.findIndex(matches)
+  if (idx >= 0) list.splice(idx, 1, stamped)
+  else list.push(stamped)
+  return stamped
+}
