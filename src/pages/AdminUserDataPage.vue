@@ -15,6 +15,7 @@
         <q-chip icon="fitness_center" outline>{{ ds.workouts.length }} workouts</q-chip>
         <q-chip icon="timer" outline>{{ ds.hiit_workouts.length }} HIIT sessions</q-chip>
         <q-chip icon="event" outline>Last activity: {{ lastActivity }}</q-chip>
+        <q-chip icon="monitor_weight" outline>{{ ds.body_weights.length }} weight entries</q-chip>
       </div>
 
       <div class="row q-col-gutter-md q-mb-md">
@@ -39,6 +40,14 @@
             <q-card-section>
               <div class="text-subtitle2">Set composition</div>
               <v-chart :option="compositionOption" autoresize style="height: 220px" />
+            </q-card-section>
+          </q-card>
+        </div>
+        <div v-if="ds.body_weights.length >= 2" class="col-12 col-md-5">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Body weight (kg)</div>
+              <v-chart :option="bodyWeightOption" autoresize style="height: 220px" />
             </q-card-section>
           </q-card>
         </div>
@@ -96,7 +105,8 @@ import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/compon
 import VChart from 'vue-echarts'
 import { api } from '../api'
 import { emptyDataset } from '../sync/contract'
-import { weeklyVolume, weeklyFrequency, groupComposition } from '../charts'
+import { weeklyVolume, weeklyFrequency, groupComposition, bodyWeightSeries } from '../charts'
+import { gramsToKg } from '../weight'
 
 use([CanvasRenderer, BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent])
 
@@ -200,4 +210,18 @@ const compositionOption = computed(() => {
     }],
   }
 })
+
+const bodyWeightOption = computed(() => ({
+  tooltip: { trigger: 'axis' },
+  grid: { left: 60, right: 16, top: 16, bottom: 28 },
+  xAxis: { type: 'time', ...axisStyle },
+  yAxis: { type: 'value', scale: true, ...axisStyle },
+  series: [{
+    type: 'line',
+    data: bodyWeightSeries(ds.value.body_weights, null).map(([t, g]) => [t, +gramsToKg(g).toFixed(1)]),
+    color: BLUE,
+    lineStyle: { width: 2 },
+    symbolSize: 8,
+  }],
+}))
 </script>

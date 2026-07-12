@@ -10,6 +10,39 @@
       <div class="col-12 col-md-6">
         <q-card flat bordered>
           <q-card-section>
+            <div class="row items-center q-mb-sm">
+              <div class="text-subtitle2">Body weight</div>
+              <q-space />
+              <q-btn-toggle
+                v-model="unit" dense unelevated toggle-color="primary"
+                :options="[{ label: 'kg', value: 'kg' }, { label: 'lb', value: 'lb' }]"
+              />
+            </div>
+            <div class="row q-gutter-sm items-center q-mb-sm">
+              <q-input v-model="weightInput" dense outlined :label="`Weight (${unit})`" style="width: 130px"
+                @keyup.enter="addWeight" />
+              <q-input v-model="weightDate" dense outlined type="date" style="width: 160px" />
+              <q-btn color="primary" label="Save" @click="addWeight" />
+            </div>
+            <v-chart v-if="weightPairs.length >= 2" :option="bodyWeightOption" autoresize style="height: 220px" />
+            <q-expansion-item v-if="weightHistory.length" dense :label="`History (${weightHistory.length})`">
+              <q-list dense>
+                <q-item v-for="entry in weightHistory" :key="entry.date">
+                  <q-item-section>{{ entry.date }}</q-item-section>
+                  <q-item-section>{{ formatWeight(entry.grams, useKg) }}</q-item-section>
+                  <q-item-section side>
+                    <q-btn flat dense round icon="delete" @click="removeWeight(entry)" />
+                  </q-item-section>
+                </q-item>
+              </q-list>
+            </q-expansion-item>
+          </q-card-section>
+        </q-card>
+      </div>
+
+      <div class="col-12 col-md-6">
+        <q-card flat bordered>
+          <q-card-section>
             <div class="text-subtitle2">Training volume per week (kg lifted)</div>
             <v-chart :option="volumeOption" autoresize style="height: 260px" />
           </q-card-section>
@@ -61,12 +94,15 @@
 
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { useQuasar } from 'quasar'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent, LegendComponent } from 'echarts/components'
 import VChart from 'vue-echarts'
 import { useDatasetStore } from '../stores/dataset'
+import { WEIGHT_UNIT_KEY } from '../api'
+import { gramsToKg, gramsToLb, parseToGrams, formatWeight } from '../weight'
 import {
   weeklyVolume,
   moveProgression,
@@ -74,6 +110,7 @@ import {
   weeklyFrequency,
   groupComposition,
   hiitWorkRest,
+  bodyWeightSeries,
 } from '../charts'
 
 use([CanvasRenderer, BarChart, LineChart, PieChart, GridComponent, TooltipComponent, LegendComponent])
@@ -105,6 +142,48 @@ const axisStyle = {
   axisLabel: { color: '#5f6368' },
   splitLine: { lineStyle: { color: '#eceff1' } },
 }
+
+// ── body weight ──
+const $q = useQuasar()
+const unit = ref(localStorage.getItem(WEIGHT_UNIT_KEY) === 'lb' ? 'lb' : 'kg')
+watch(unit, (u) => localStorage.setItem(WEIGHT_UNIT_KEY, u))
+const useKg = computed(() => unit.value === 'kg')
+
+const weightInput = ref('')
+const weightDate = ref(new Date().toISOString().slice(0, 10))
+
+function addWeight() {
+  const grams = parseToGrams(weightInput.value, useKg.value)
+  if (!grams || !weightDate.value) return
+  dataset.upsertBodyWeight(weightDate.value, grams)
+  weightInput.value = ''
+}
+
+function removeWeight(entry) {
+  $q.dialog({
+    title: 'Delete entry?',
+    message: `Remove the weight logged on ${entry.date}?`,
+    cancel: true,
+  }).onOk(() => dataset.deleteBodyWeight(entry.date))
+}
+
+const weightPairs = computed(() => bodyWeightSeries(dataset.data.body_weights, sinceMs.value))
+const weightHistory = computed(() =>
+  [...dataset.data.body_weights].sort((a, b) => (a.date < b.date ? 1 : -1)))
+
+const bodyWeightOption = computed(() => ({
+  tooltip: { trigger: 'axis' },
+  grid: { left: 60, right: 16, top: 16, bottom: 28 },
+  xAxis: { type: 'time', ...axisStyle },
+  yAxis: { type: 'value', scale: true, ...axisStyle },
+  series: [{
+    type: 'line',
+    data: weightPairs.value.map(([t, g]) => [t, +(useKg.value ? gramsToKg(g) : gramsToLb(g)).toFixed(1)]),
+    color: AQUA,
+    lineStyle: { width: 2 },
+    symbolSize: 8,
+  }],
+}))
 
 const volumeOption = computed(() => {
   const { labels, values } = weeklyVolume(dataset.data.workouts, sinceMs.value, Date.now())
