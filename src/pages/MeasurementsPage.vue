@@ -65,7 +65,17 @@
                 :options="[{ label: 'cm', value: 'cm' }, { label: 'ft/in', value: 'ftin' }]"
               />
             </div>
-            <div class="row q-gutter-sm items-center q-mb-sm">
+            <div
+              class="row items-center q-mb-sm cursor-pointer"
+              @click="heightEditorOpen = !heightEditorOpen"
+            >
+              <div class="text-subtitle1">
+                {{ heightCm ? `Your height: ${formatHeight(heightCm, useCm)}` : 'Add your height' }}
+              </div>
+              <q-space />
+              <q-icon name="edit" color="grey" size="18px" />
+            </div>
+            <div v-if="heightEditorOpen" class="row q-gutter-sm items-center q-mb-sm">
               <template v-if="useCm">
                 <q-input v-model="heightCmInput" dense outlined label="Height (cm)" style="width: 130px"
                   @keyup.enter="saveHeight" />
@@ -76,7 +86,6 @@
               </template>
               <q-btn color="primary" label="Save" @click="saveHeight" />
             </div>
-            <div v-if="heightCm" class="q-mb-sm">Current: {{ formatHeight(heightCm, useCm) }}</div>
             <q-separator class="q-mb-sm" />
             <div v-if="bmiValue !== null" class="text-h6">
               BMI {{ bmiValue.toFixed(1) }} · {{ bmiCategory(bmiValue) }}
@@ -333,6 +342,7 @@ watch(heightUnit, (u) => localStorage.setItem(HEIGHT_UNIT_KEY, u))
 const useCm = computed(() => heightUnit.value === 'cm')
 
 const heightCm = computed(() => dataset.data.profile?.height_cm ?? null)
+const heightEditorOpen = ref(false)
 const heightCmInput = ref('')
 const heightFeetInput = ref('')
 const heightInchesInput = ref('')
@@ -363,6 +373,7 @@ function saveHeight() {
     }
   }
   dataset.setProfileHeight(cm)
+  heightEditorOpen.value = false
 }
 
 const bmiValue = computed(() => {
