@@ -19,7 +19,7 @@ export function weekLabel(ms: number): string {
   return new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-function weeksBetween(fromMs: number, toMs: number): number[] {
+export function weeksBetween(fromMs: number, toMs: number): number[] {
   const weeks: number[] = []
   for (let w = weekStart(fromMs); w <= toMs; w += WEEK_MS) weeks.push(w)
   return weeks
