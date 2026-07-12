@@ -11,6 +11,16 @@ import {
   repRangeDistribution,
   restStats,
   asymmetryTrend,
+  localIsoDate,
+  activeDayCounts,
+  activeDays,
+  streaks,
+  heatmapWeeks,
+  weekdayHistogram,
+  startHourHistogram,
+  neglectedGroups,
+  neglectedMoves,
+  regimeAdherence,
 } from '../statsCalc'
 
 const DAY = 86400000
@@ -221,5 +231,156 @@ describe('asymmetryTrend', () => {
   it('skips sessions missing one side', () => {
     const w = workout(at(0), [{ move_name: 'Split Squat', side: 'LEFT', weight: 40 }])
     expect(asymmetryTrend([w], 'Split Squat')).toEqual([])
+  })
+})
+
+describe('active days & streaks', () => {
+  it('counts sessions of every type per local day', () => {
+    const counts = activeDayCounts(
+      [{ started_at: at(0) }, { started_at: at(0) + 3600000 }],
+      [{ started_at: at(0) }],
+      [{ started_at: at(1) }],
+    )
+    expect(counts.get(localIsoDate(at(0)))).toBe(3)
+    expect(counts.get(localIsoDate(at(1)))).toBe(1)
+    expect(activeDays([{ started_at: at(0) }], [], [])).toEqual(new Set([localIsoDate(at(0))]))
+  })
+
+  it('computes current and longest streaks', () => {
+    const days = new Set(['2026-07-01', '2026-07-02', '2026-07-03', '2026-07-10', '2026-07-11'])
+    expect(streaks(days, '2026-07-11')).toEqual({ current: 2, longest: 3 })
+    // streak that ended yesterday still counts as current
+    expect(streaks(days, '2026-07-12')).toEqual({ current: 2, longest: 3 })
+    // older gap → no current streak
+    expect(streaks(days, '2026-07-14')).toEqual({ current: 0, longest: 3 })
+    expect(streaks(new Set(), '2026-07-12')).toEqual({ current: 0, longest: 0 })
+  })
+})
+
+describe('heatmapWeeks', () => {
+  it('builds Mon-Sun week columns ending in the current week', () => {
+    const now = Date.parse('2026-07-08T12:00:00') // a Wednesday
+    const counts = new Map([
+      ['2026-07-06', 2], // Monday of the current week
+      ['2026-06-30', 1], // Tuesday of the previous week
+    ])
+    const grid = heatmapWeeks(counts, now, 2)
+    expect(grid.length).toBe(2)
+    expect(grid[0].length).toBe(7)
+    expect(grid[0][0].date).toBe('2026-06-29') // Monday, previous week
+    expect(grid[0][1].count).toBe(1)
+    expect(grid[1][0]).toEqual({ date: '2026-07-06', count: 2 })
+    expect(grid[1][6].date).toBe('2026-07-12') // Sunday of the current week
+  })
+})
+
+describe('weekday and start-hour histograms', () => {
+  it('buckets sessions by local weekday (Mon=0) and hour', () => {
+    const wed = Date.parse('2026-07-08T06:30:00')
+    const sun = Date.parse('2026-07-12T18:05:00')
+    const weekdays = weekdayHistogram([{ started_at: wed }], [{ started_at: sun }], [])
+    expect(weekdays[2]).toBe(1)
+    expect(weekdays[6]).toBe(1)
+    expect(weekdays.reduce((a, b) => a + b, 0)).toBe(2)
+    const hours = startHourHistogram([{ started_at: wed }], [], [{ started_at: sun }])
+    expect(hours[6]).toBe(1)
+    expect(hours[18]).toBe(1)
+    expect(hours.length).toBe(24)
+  })
+})
+
+describe('neglect', () => {
+  const moves = [
+    { name: 'Bench', movement_group: 'PUSH', movement_height: 'UPPER', is_enabled: true },
+    { name: 'Row', movement_group: 'PULL', movement_height: 'UPPER', is_enabled: true },
+    { name: 'Squat', movement_group: 'LEGS', movement_height: 'LOWER', is_enabled: true },
+    { name: 'Curl', movement_group: 'PULL', movement_height: 'UPPER', is_enabled: true },
+    { name: 'Ghost', movement_group: 'PUSH', movement_height: 'UPPER', is_enabled: false },
+  ]
+  const workouts = [
+    workout(at(0), [{ move_name: 'Squat' }]), // 40 days before "now"
+    workout(at(35), [{ move_name: 'Bench' }]), // 5 days before "now"
+  ]
+  const now = at(40)
+
+  it('reports days since each movement group was trained', () => {
+    expect(neglectedGroups(workouts, moves, now)).toEqual([
+      { group: 'PUSH', daysSince: 5 },
+      { group: 'PULL', daysSince: null },
+      { group: 'LEGS', daysSince: 40 },
+    ])
+  })
+
+  it('lists stale enabled moves, most stale first (never trained on top)', () => {
+    expect(neglectedMoves(workouts, moves, now)).toEqual([
+      { name: 'Row', daysSince: null },
+      { name: 'Curl', daysSince: null },
+      { name: 'Squat', daysSince: 40 },
+    ])
+    expect(neglectedMoves([], [], now)).toEqual([])
+  })
+})
+
+describe('regimeAdherence', () => {
+  const slots = [
+    { slot_index: 0, kind: 'WORKOUT', template_name: 'A', gap_days: 0 },
+    { slot_index: 1, kind: 'WORKOUT', template_name: 'B', gap_days: 2 },
+    { slot_index: 2, kind: 'HIIT', template_name: 'C', gap_days: 2 },
+  ]
+  const regime = {
+    name: 'Block',
+    total_loops: 2,
+    loop_gap_days: 3,
+    started_at: at(0),
+    slots,
+    log: [
+      { loop_no: 1, slot_index: 0, completed_at: at(0) },
+      { loop_no: 1, slot_index: 1, completed_at: at(3) }, // planned gap 2, actual 3 → slip 1
+    ],
+  }
+
+  it('computes fulfilled/planned, average slip and completed loops', () => {
+    // nominal dues: d0, d2, d4 (loop 1); d7, d9, d11 (loop 2) → 3 planned by d5
+    const a = regimeAdherence(regime, at(5))
+    expect(a).not.toBeNull()
+    expect(a!.fulfilled).toBe(2)
+    expect(a!.planned).toBe(3)
+    expect(a!.percent).toBeCloseTo((2 / 3) * 100, 3)
+    expect(a!.avgSlipDays).toBeCloseTo(0.5, 5)
+    expect(a!.completedLoops).toBe(0)
+  })
+
+  it('caps planned at the total slot count and counts completed loops', () => {
+    const done = {
+      ...regime,
+      log: [
+        ...regime.log,
+        { loop_no: 1, slot_index: 2, completed_at: at(5) },
+        { loop_no: 2, slot_index: 0, completed_at: at(8) },
+        { loop_no: 2, slot_index: 1, completed_at: at(10) },
+        { loop_no: 2, slot_index: 2, completed_at: at(12) },
+      ],
+    }
+    const a = regimeAdherence(done, at(400))
+    expect(a!.planned).toBe(6)
+    expect(a!.fulfilled).toBe(6)
+    expect(a!.completedLoops).toBe(2)
+    // slips: 0, +1, +1 (d5 vs d4-due... actual gap 2 vs planned 2 → 0), loop gap 3 vs 3 → 0, 2 vs 2 → 0, 2 vs 2 → 0
+    expect(a!.percent).toBeCloseTo(100, 3)
+  })
+
+  it('handles a regime with no log yet', () => {
+    const fresh = { ...regime, log: [] }
+    const a = regimeAdherence(fresh, at(0))
+    expect(a!.fulfilled).toBe(0)
+    expect(a!.planned).toBe(1)
+    expect(a!.avgSlipDays).toBeNull()
+  })
+
+  it('returns null for absent or malformed documents', () => {
+    expect(regimeAdherence(null, at(0))).toBeNull()
+    expect(regimeAdherence({}, at(0))).toBeNull()
+    expect(regimeAdherence({ ...regime, slots: [] }, at(0))).toBeNull()
+    expect(regimeAdherence({ ...regime, started_at: 'nope' }, at(0))).toBeNull()
   })
 })

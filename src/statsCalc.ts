@@ -4,7 +4,8 @@
 // structural subsets of the contract types so the helpers stay testable with
 // lean fixtures (same convention as charts.ts).
 
-import type { Move } from './types'
+import type { ActiveRegime, Move } from './types'
+import { weekStart } from './charts'
 
 export { weeklyVolume as weeklyTonnage } from './charts'
 
@@ -256,4 +257,299 @@ export function asymmetryTrend(workouts: StatsWorkout[], moveName: string): Arra
   }
   points.sort((a, b) => a[0] - b[0])
   return points
+}
+
+// ── habits (streaks, heatmap, histograms) ───────────────────────────────────
+
+export interface SessionTime {
+  started_at: number
+}
+
+/** Local calendar date key (yyyy-mm-dd) of a timestamp. */
+export function localIsoDate(ms: number): string {
+  const d = new Date(ms)
+  const month = String(d.getMonth() + 1).padStart(2, '0')
+  const day = String(d.getDate()).padStart(2, '0')
+  return `${d.getFullYear()}-${month}-${day}`
+}
+
+const startOfLocalDay = (ms: number): number => {
+  const d = new Date(ms)
+  d.setHours(0, 0, 0, 0)
+  return d.getTime()
+}
+
+const addLocalDays = (ms: number, days: number): number => {
+  const d = new Date(ms)
+  d.setDate(d.getDate() + days)
+  return d.getTime()
+}
+
+/** Whole calendar days from [fromMs]'s local date to [toMs]'s local date. */
+const localDayDiff = (toMs: number, fromMs: number): number =>
+  Math.round((Date.parse(localIsoDate(toMs)) - Date.parse(localIsoDate(fromMs))) / DAY_MS)
+
+/** Sessions of any type per local calendar day. */
+export function activeDayCounts(
+  workouts: SessionTime[],
+  hiitWorkouts: SessionTime[],
+  runWorkouts: SessionTime[],
+): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const s of [...workouts, ...hiitWorkouts, ...runWorkouts]) {
+    const key = localIsoDate(s.started_at)
+    counts.set(key, (counts.get(key) || 0) + 1)
+  }
+  return counts
+}
+
+/** Days with at least one finished session of any type. */
+export function activeDays(
+  workouts: SessionTime[],
+  hiitWorkouts: SessionTime[],
+  runWorkouts: SessionTime[],
+): Set<string> {
+  return new Set(activeDayCounts(workouts, hiitWorkouts, runWorkouts).keys())
+}
+
+export interface Streaks {
+  current: number
+  longest: number
+}
+
+/** Consecutive-day streaks; a streak ending yesterday still counts as current. */
+export function streaks(days: ReadonlySet<string>, todayIso: string): Streaks {
+  if (!days.size) return { current: 0, longest: 0 }
+  const sorted = [...days].sort().map((d) => Date.parse(d))
+  let longest = 1
+  let run = 1
+  for (let i = 1; i < sorted.length; i++) {
+    run = sorted[i] - sorted[i - 1] === DAY_MS ? run + 1 : 1
+    if (run > longest) longest = run
+  }
+  const todayMs = Date.parse(todayIso)
+  const last = sorted[sorted.length - 1]
+  let anchor: number
+  if (days.has(todayIso)) anchor = todayMs
+  else if (last === todayMs - DAY_MS) anchor = last
+  else return { current: 0, longest }
+  const lookup = new Set(sorted)
+  let current = 1
+  let cursor = anchor - DAY_MS
+  while (lookup.has(cursor)) {
+    current++
+    cursor -= DAY_MS
+  }
+  return { current, longest }
+}
+
+export interface HeatmapCell {
+  date: string
+  count: number
+}
+
+/** Mon–Sun week columns (oldest first) ending in the week of [nowMs]. */
+export function heatmapWeeks(
+  dayCounts: ReadonlyMap<string, number>,
+  nowMs: number,
+  weeks = 26,
+): HeatmapCell[][] {
+  const currentWeek = weekStart(nowMs)
+  const grid: HeatmapCell[][] = []
+  for (let w = weeks - 1; w >= 0; w--) {
+    const monday = addLocalDays(currentWeek, -7 * w)
+    const cells: HeatmapCell[] = []
+    for (let i = 0; i < 7; i++) {
+      const date = localIsoDate(addLocalDays(monday, i))
+      cells.push({ date, count: dayCounts.get(date) || 0 })
+    }
+    grid.push(cells)
+  }
+  return grid
+}
+
+/** Session counts per local weekday, Monday first. */
+export function weekdayHistogram(
+  workouts: SessionTime[],
+  hiitWorkouts: SessionTime[],
+  runWorkouts: SessionTime[],
+): number[] {
+  const out = new Array<number>(7).fill(0)
+  for (const s of [...workouts, ...hiitWorkouts, ...runWorkouts]) {
+    out[(new Date(s.started_at).getDay() + 6) % 7]++
+  }
+  return out
+}
+
+/** Session counts per local start hour (0–23). */
+export function startHourHistogram(
+  workouts: SessionTime[],
+  hiitWorkouts: SessionTime[],
+  runWorkouts: SessionTime[],
+): number[] {
+  const out = new Array<number>(24).fill(0)
+  for (const s of [...workouts, ...hiitWorkouts, ...runWorkouts]) {
+    out[new Date(s.started_at).getHours()]++
+  }
+  return out
+}
+
+// ── neglect ─────────────────────────────────────────────────────────────────
+
+export interface GroupNeglect {
+  group: string
+  daysSince: number | null
+}
+
+/** Days since each movement group was last trained (null = never). */
+export function neglectedGroups(
+  workouts: StatsWorkout[],
+  moves: MoveMeta[],
+  nowMs: number,
+): GroupNeglect[] {
+  const groupByMove = new Map(moves.map((m) => [m.name.toLowerCase(), m.movement_group || 'LEGS']))
+  const lastByGroup = new Map<string, number>()
+  for (const w of workouts) {
+    for (const e of w.entries) {
+      const group = groupByMove.get(e.move_name.toLowerCase()) || 'LEGS'
+      if (w.started_at > (lastByGroup.get(group) ?? 0)) lastByGroup.set(group, w.started_at)
+    }
+  }
+  return ['PUSH', 'PULL', 'LEGS'].map((group) => {
+    const last = lastByGroup.get(group)
+    return { group, daysSince: last === undefined ? null : localDayDiff(nowMs, last) }
+  })
+}
+
+export interface MoveNeglect {
+  name: string
+  daysSince: number | null
+}
+
+/**
+ * Enabled moves with no logged set in [staleDays]+ days, most stale first
+ * (never-trained moves rank as most stale), capped at 10.
+ */
+export function neglectedMoves(
+  workouts: StatsWorkout[],
+  moves: Array<MoveMeta & Pick<Move, 'is_enabled'>>,
+  nowMs: number,
+  staleDays = 30,
+): MoveNeglect[] {
+  const lastByMove = new Map<string, number>()
+  for (const w of workouts) {
+    for (const e of w.entries) {
+      const key = e.move_name.toLowerCase()
+      if (w.started_at > (lastByMove.get(key) ?? 0)) lastByMove.set(key, w.started_at)
+    }
+  }
+  return moves
+    .filter((m) => m.is_enabled)
+    .map((m) => {
+      const last = lastByMove.get(m.name.toLowerCase())
+      return { name: m.name, daysSince: last === undefined ? null : localDayDiff(nowMs, last) }
+    })
+    .filter((m) => m.daysSince === null || m.daysSince >= staleDays)
+    .sort((a, b) => (b.daysSince ?? Infinity) - (a.daysSince ?? Infinity))
+    .slice(0, 10)
+}
+
+// ── regime adherence ────────────────────────────────────────────────────────
+
+export interface RegimeAdherence {
+  fulfilled: number
+  planned: number
+  percent: number | null
+  avgSlipDays: number | null
+  completedLoops: number
+}
+
+const asFinite = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isFinite(v) ? v : null
+
+/**
+ * Adherence from the client-owned active-regime document. The document shape
+ * is only loosely known here, so every field is parsed defensively; null is
+ * returned whenever the required fields are absent or malformed.
+ *
+ * Planned-so-far counts nominal due dates (assuming on-time completion from
+ * started_at) that fall on or before nowMs, capped at total_loops × slots.
+ */
+export function regimeAdherence(regime: ActiveRegime | null | undefined, nowMs: number): RegimeAdherence | null {
+  if (!regime || typeof regime !== 'object') return null
+  const startedAt = asFinite(regime['started_at'])
+  const totalLoops = asFinite(regime['total_loops'])
+  const loopGapDays = asFinite(regime['loop_gap_days'])
+  const slotsRaw = regime['slots']
+  if (startedAt === null || totalLoops === null || totalLoops < 1 || loopGapDays === null) return null
+  if (!Array.isArray(slotsRaw)) return null
+  const slots = slotsRaw
+    .map((s: unknown) => {
+      if (!s || typeof s !== 'object') return null
+      const rec = s as Record<string, unknown>
+      const slotIndex = asFinite(rec['slot_index'])
+      const gapDays = asFinite(rec['gap_days'])
+      return slotIndex === null || gapDays === null ? null : { slotIndex, gapDays }
+    })
+    .filter((s): s is { slotIndex: number; gapDays: number } => s !== null)
+    .sort((a, b) => a.slotIndex - b.slotIndex)
+  if (!slots.length) return null
+
+  const logRaw = regime['log']
+  const log = (Array.isArray(logRaw) ? logRaw : []).filter(
+    (l): l is Record<string, unknown> => !!l && typeof l === 'object',
+  )
+
+  // Planned slots so far on the nominal schedule.
+  const slotCount = slots.length
+  const total = totalLoops * slotCount
+  let planned = 0
+  let due = startOfLocalDay(startedAt)
+  let loop = 1
+  let idx = 0
+  while (planned < total && due <= nowMs) {
+    planned++
+    if (idx < slotCount - 1) {
+      idx++
+      due = addLocalDays(due, slots[idx].gapDays)
+    } else if (loop < totalLoops) {
+      loop++
+      idx = 0
+      due = addLocalDays(due, loopGapDays)
+    } else {
+      break
+    }
+  }
+
+  // Average slip over fulfilled slots: actual gap − planned gap, in days.
+  const gapBySlot = new Map(slots.map((s) => [s.slotIndex, s.gapDays]))
+  const fulfilledEntries = log
+    .map((l) => ({
+      loopNo: asFinite(l['loop_no']) ?? 1,
+      slotIndex: asFinite(l['slot_index']),
+      completedAt: asFinite(l['completed_at']),
+    }))
+    .filter((l): l is { loopNo: number; slotIndex: number; completedAt: number } =>
+      l.slotIndex !== null && l.completedAt !== null)
+    .sort((a, b) => a.completedAt - b.completedAt)
+  const slips: number[] = []
+  let prevCompleted = startedAt
+  for (const entry of fulfilledEntries) {
+    const plannedGap = entry.slotIndex > 0
+      ? (gapBySlot.get(entry.slotIndex) ?? 0)
+      : entry.loopNo > 1 ? loopGapDays : 0
+    slips.push(localDayDiff(entry.completedAt, prevCompleted) - plannedGap)
+    prevCompleted = entry.completedAt
+  }
+
+  const lastSlotIndex = slots[slots.length - 1].slotIndex
+  const completedLoops = fulfilledEntries.filter((l) => l.slotIndex === lastSlotIndex).length
+  const fulfilled = log.length
+  return {
+    fulfilled,
+    planned,
+    percent: planned > 0 ? (fulfilled / planned) * 100 : null,
+    avgSlipDays: slips.length ? slips.reduce((a, b) => a + b, 0) / slips.length : null,
+    completedLoops,
+  }
 }
