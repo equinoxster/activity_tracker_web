@@ -21,6 +21,7 @@
       </template>
       <template #body-cell-actions="props">
         <q-td :props="props" auto-width>
+          <q-btn flat dense icon="visibility" title="View data" :to="`/admin/users/${props.row.id}`" />
           <q-btn flat dense icon="key" title="Reset password" @click="openReset(props.row)" />
           <q-btn
             flat dense

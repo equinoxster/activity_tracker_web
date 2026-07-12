@@ -15,6 +15,7 @@ export const router = createRouter({
         { path: 'templates', component: () => import('./pages/TemplatesPage.vue') },
         { path: 'stats', component: () => import('./pages/StatsPage.vue') },
         { path: 'admin', component: () => import('./pages/AdminPage.vue'), meta: { admin: true } },
+        { path: 'admin/users/:id', component: () => import('./pages/AdminUserDataPage.vue'), meta: { admin: true } },
       ],
     },
   ],
