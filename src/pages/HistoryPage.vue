@@ -29,12 +29,15 @@
                 <tr><th class="text-left">Move</th><th>Set</th><th>Reps</th><th>Weight</th><th>Side</th><th>Duration</th><th></th></tr>
               </thead>
               <tbody>
-                <tr v-for="(e, i) in item.entries" :key="i">
+                <tr v-for="(e, i) in item.entries" :key="i" :class="{ 'text-grey': e.is_skipped }">
                   <td class="text-left">{{ e.move_name }}</td>
                   <td class="text-center">{{ e.set_no }}</td>
-                  <td class="text-center">{{ e.reps }}</td>
-                  <td class="text-center">{{ e.weight }}</td>
-                  <td class="text-center">{{ e.side }}</td>
+                  <td v-if="e.is_skipped" class="text-center" colspan="3">Skipped</td>
+                  <template v-else>
+                    <td class="text-center">{{ e.reps }}</td>
+                    <td class="text-center">{{ e.weight }}</td>
+                    <td class="text-center">{{ e.side }}</td>
+                  </template>
                   <td class="text-center">{{ e.duration_seconds || '—' }}</td>
                   <td><q-btn flat dense icon="edit" size="sm" @click="editEntry(item, i)" /></td>
                 </tr>

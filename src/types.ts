@@ -24,6 +24,7 @@ export interface WorkoutEntry {
   performed_at: number
   side: string
   duration_seconds: number
+  is_skipped?: boolean
 }
 
 export interface Workout {

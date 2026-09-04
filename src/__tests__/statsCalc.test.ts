@@ -55,6 +55,7 @@ interface EntrySpec {
   weight?: number
   performed_at?: number
   side?: string
+  is_skipped?: boolean
 }
 
 const workout = (startedAt: number, entries: EntrySpec[], durationS = 3600) => ({
@@ -231,6 +232,21 @@ describe('restStats', () => {
     const single = workout(at(0), [{ performed_at: at(0) }], 0)
     expect(restStats([single], null)).toEqual({ medianRestS: null, setsPerHour: null })
   })
+
+  it('excludes skipped copy-mode sets from both the gap and rate calculations', () => {
+    const w = workout(at(0), [
+      { performed_at: at(0) },
+      { performed_at: at(0) + 60_000 }, // 60 s gap
+      { performed_at: at(0) + 180_000 }, // 120 s gap
+      { performed_at: at(0) + 1_180_000 }, // 1000 s gap → ignored
+      // Skipped placeholder right after the first set: if counted, this would
+      // both crash the median down to ~10s and add a 5th set to the rate.
+      { performed_at: at(0) + 10_000, is_skipped: true },
+    ])
+    const stats = restStats([w], null)
+    expect(stats.medianRestS).toBe(90)
+    expect(stats.setsPerHour).toBeCloseTo(4, 5)
+  })
 })
 
 describe('asymmetryTrend', () => {
@@ -335,6 +351,22 @@ describe('neglect', () => {
       { name: 'Squat', daysSince: 40 },
     ])
     expect(neglectedMoves([], [], now)).toEqual([])
+  })
+
+  it('does not count a skipped copy-mode set as training', () => {
+    // A skip-only session for Row/PULL one day before "now": if counted, Row
+    // and PULL would no longer show as never-trained.
+    const withSkip = [...workouts, workout(at(39), [{ move_name: 'Row', is_skipped: true }])]
+    expect(neglectedGroups(withSkip, moves, now)).toEqual([
+      { group: 'PUSH', daysSince: 5 },
+      { group: 'PULL', daysSince: null },
+      { group: 'LEGS', daysSince: 40 },
+    ])
+    expect(neglectedMoves(withSkip, moves, now)).toEqual([
+      { name: 'Row', daysSince: null },
+      { name: 'Curl', daysSince: null },
+      { name: 'Squat', daysSince: 40 },
+    ])
   })
 })
 
