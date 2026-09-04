@@ -353,6 +353,22 @@
       <div class="col-12 col-md-6">
         <q-card flat bordered>
           <q-card-section>
+            <div class="text-subtitle2 q-mb-sm">Heart rate</div>
+            <template v-if="heartRateSummary.totalCount > 0">
+              <div class="q-mb-xs">Strength sessions with HR: <b>{{ heartRateSummary.strengthCount }}</b></div>
+              <div class="q-mb-xs">HIIT sessions with HR: <b>{{ heartRateSummary.hiitCount }}</b></div>
+              <div class="q-mb-xs">Runs with HR data: <b>{{ heartRateSummary.runCount }}</b></div>
+              <div class="q-mb-xs">Average session HR: <b>{{ heartRateSummary.avgOfAvg !== null ? Math.round(heartRateSummary.avgOfAvg) + ' bpm' : '—' }}</b></div>
+              <div>Max recorded HR: <b>{{ heartRateSummary.maxBpm !== null ? heartRateSummary.maxBpm + ' bpm' : '—' }}</b></div>
+            </template>
+            <div v-else class="text-caption text-grey">Heart rate appears after you sync workouts with a sensor.</div>
+          </q-card-section>
+        </q-card>
+      </div>
+
+      <div class="col-12 col-md-6">
+        <q-card flat bordered>
+          <q-card-section>
             <div class="text-subtitle2 q-mb-sm">Run records &amp; milestones</div>
             <q-list v-if="runRecords.length" dense class="q-mb-sm">
               <q-item v-for="r in runRecords" :key="r.distance_km" dense>
@@ -846,6 +862,34 @@ const maxRun = computed(() => longestRun(dataset.data.run_workouts))
 const negSplits = computed(() => negativeSplitShare(dataset.data.run_workouts))
 const treadmill = computed(() => treadmillShare(dataset.data.run_workouts, sinceMs.value))
 const milestones = computed(() => runMilestones(dataset.data.run_workouts, Date.now()))
+const heartRateSummary = computed(() => {
+  const threshold = sinceMs.value
+  const inRange = (startedAt: number) => threshold == null || startedAt >= threshold
+  const strengths = dataset.data.workouts
+    .filter((w) => inRange(w.started_at))
+    .filter((w) => w.avg_heart_rate_bpm != null || w.max_heart_rate_bpm != null)
+  const hiit = dataset.data.hiit_workouts
+    .filter((w) => inRange(w.started_at))
+    .filter((w) => w.avg_heart_rate_bpm != null || w.max_heart_rate_bpm != null)
+  const runs = dataset.data.run_workouts
+    .filter((w) => inRange(w.started_at))
+    .filter((w) => w.avg_heart_rate_bpm != null || w.max_heart_rate_bpm != null)
+  const all = [...strengths, ...hiit, ...runs]
+  const avgItems = all.filter((w) => w.avg_heart_rate_bpm != null)
+  const maxItems = all.filter((w) => w.max_heart_rate_bpm != null)
+  const avgOfAvg = avgItems.length
+    ? avgItems.reduce((sum, w) => sum + (w.avg_heart_rate_bpm ?? 0), 0) / avgItems.length
+    : null
+  const maxBpm = maxItems.length ? Math.max(...maxItems.map((w) => w.max_heart_rate_bpm ?? 0)) : null
+  return {
+    totalCount: all.length,
+    strengthCount: strengths.length,
+    hiitCount: hiit.length,
+    runCount: runs.length,
+    avgOfAvg,
+    maxBpm,
+  }
+})
 
 const runRecords = computed(() =>
   [...dataset.data.run_records].sort((a, b) => a.distance_km - b.distance_km))

@@ -30,6 +30,8 @@ export interface Workout {
   started_at: number
   ended_at: number
   duration_seconds: number
+  avg_heart_rate_bpm?: number | null
+  max_heart_rate_bpm?: number | null
   entries: WorkoutEntry[]
   updated_at: number
 }
@@ -86,6 +88,8 @@ export interface HiitWorkout {
   round_count: number
   total_activity_seconds: number
   total_rest_seconds: number
+  avg_heart_rate_bpm?: number | null
+  max_heart_rate_bpm?: number | null
   template_name: string
   phases: HiitPhase[]
   updated_at: number
@@ -109,6 +113,8 @@ export interface RunWorkout {
   duration_s: number
   avg_pace_s_per_km: number | null
   max_speed_mps: number
+  avg_heart_rate_bpm?: number | null
+  max_heart_rate_bpm?: number | null
   splits: RunSplit[] | null
   points: RunPoint[] | null
   updated_at: number

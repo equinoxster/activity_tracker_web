@@ -40,6 +40,11 @@
                 </tr>
               </tbody>
             </q-markup-table>
+            <div v-if="item.avg_heart_rate_bpm != null || item.max_heart_rate_bpm != null" class="text-caption q-mt-sm">
+              <span v-if="item.avg_heart_rate_bpm != null">Avg HR: {{ item.avg_heart_rate_bpm }} bpm</span>
+              <span v-if="item.avg_heart_rate_bpm != null && item.max_heart_rate_bpm != null"> · </span>
+              <span v-if="item.max_heart_rate_bpm != null">Max HR: {{ item.max_heart_rate_bpm }} bpm</span>
+            </div>
           </q-card-section>
         </q-card>
 
@@ -55,6 +60,19 @@
               pace {{ formatPace(item.avg_pace_s_per_km) }} · max {{ (item.max_speed_mps * 3.6).toFixed(1) }} km/h
               <span v-if="item.route_tag"> · {{ item.route_tag }}</span>
               <q-btn flat dense size="sm" icon="edit" class="q-ml-sm" @click="editRunTag(item)" />
+            </div>
+            <div v-if="item.avg_heart_rate_bpm != null || item.max_heart_rate_bpm != null" class="text-caption q-mb-sm">
+              <q-btn
+                flat
+                dense
+                size="sm"
+                :label="runHeartRateVisible[item.started_at] ? 'Hide heart rate' : 'Show heart rate'"
+                @click="runHeartRateVisible[item.started_at] = !runHeartRateVisible[item.started_at]"
+              />
+              <div v-if="runHeartRateVisible[item.started_at]" class="q-mt-xs">
+                <div v-if="item.avg_heart_rate_bpm != null">Avg HR: {{ item.avg_heart_rate_bpm }} bpm</div>
+                <div v-if="item.max_heart_rate_bpm != null">Max HR: {{ item.max_heart_rate_bpm }} bpm</div>
+              </div>
             </div>
             <q-markup-table v-if="(item.splits || []).length" dense flat class="q-mb-sm" style="max-width: 260px">
               <thead>
@@ -76,6 +94,12 @@
             {{ item.template_name }} — {{ item.round_count }} rounds,
             work {{ formatDuration(item.total_activity_seconds) }},
             rest {{ formatDuration(item.total_rest_seconds) }}
+            <template v-if="item.avg_heart_rate_bpm != null || item.max_heart_rate_bpm != null">
+              <br />
+              <span v-if="item.avg_heart_rate_bpm != null">Avg HR: {{ item.avg_heart_rate_bpm }} bpm</span>
+              <span v-if="item.avg_heart_rate_bpm != null && item.max_heart_rate_bpm != null"> · </span>
+              <span v-if="item.max_heart_rate_bpm != null">Max HR: {{ item.max_heart_rate_bpm }} bpm</span>
+            </template>
           </q-card-section>
         </q-card>
       </q-expansion-item>
@@ -190,6 +214,7 @@ function confirmDelete(item: HistoryItem) {
 }
 
 const runTagEditor = ref({ open: false, startedAt: 0, tag: '' })
+const runHeartRateVisible = ref<Record<number, boolean>>({})
 
 function editRunTag(item: RunWorkout) {
   runTagEditor.value = { open: true, startedAt: item.started_at, tag: item.route_tag || '' }
