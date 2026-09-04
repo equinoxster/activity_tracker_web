@@ -19,6 +19,7 @@ export interface StatsEntry {
   weight: number
   performed_at?: number
   side?: string
+  is_skipped?: boolean
 }
 
 export interface StatsWorkout {
@@ -30,6 +31,9 @@ export interface StatsWorkout {
 type MoveMeta = Pick<Move, 'name' | 'movement_group' | 'movement_height'>
 
 const inRange = (startedAt: number, sinceMs: number | null): boolean => !sinceMs || startedAt >= sinceMs
+
+/** A workout's entries, excluding sets skipped in copy-mode (mirrors getSetRows on the app). */
+const activeEntries = (w: StatsWorkout): StatsEntry[] => w.entries.filter((e) => !e.is_skipped)
 
 /** Eligible for e1RM per the spec: a weighted set of 1–15 reps. */
 const e1rmEligible = (e: StatsEntry): boolean => e.weight > 0 && e.reps >= 1 && e.reps <= 15
@@ -45,7 +49,7 @@ export function epley(weight: number, reps: number): number {
 export function e1rmTrend(workouts: StatsWorkout[], moveName: string): Array<[number, number]> {
   const points: Array<[number, number]> = []
   for (const w of workouts) {
-    const values = w.entries
+    const values = activeEntries(w)
       .filter((e) => e.move_name === moveName && e1rmEligible(e))
       .map((e) => epley(e.weight, e.reps))
     if (values.length) points.push([w.started_at, Math.max(...values)])
@@ -67,7 +71,7 @@ export function movePRs(workouts: StatsWorkout[], moveName: string): MovePRs | n
   let maxSessionVolume = 0
   for (const w of workouts) {
     let sessionVolume = 0
-    for (const e of w.entries) {
+    for (const e of activeEntries(w)) {
       if (e.move_name !== moveName || e.weight <= 0) continue
       sessionVolume += e.reps * e.weight
       if (e.weight > maxWeight) maxWeight = e.weight
@@ -105,7 +109,7 @@ function allPrEvents(workouts: StatsWorkout[]): PrEvent[] {
   for (const w of chronological) {
     const sessionWeight = new Map<string, number>()
     const sessionE1rm = new Map<string, number>()
-    for (const e of w.entries) {
+    for (const e of activeEntries(w)) {
       if (e.weight > 0 && e.weight > (sessionWeight.get(e.move_name) ?? 0)) {
         sessionWeight.set(e.move_name, e.weight)
       }
@@ -144,7 +148,7 @@ function tonnageBy(
   const out: Record<string, number> = Object.fromEntries(buckets.map((b) => [b, 0]))
   for (const w of workouts) {
     if (!inRange(w.started_at, sinceMs)) continue
-    for (const e of w.entries) {
+    for (const e of activeEntries(w)) {
       if (e.weight <= 0 || e.reps <= 0) continue
       const key = keyOf(byName.get(e.move_name.toLowerCase()))
       out[key] = (out[key] || 0) + e.reps * e.weight
@@ -190,7 +194,7 @@ export function repRangeDistribution(workouts: StatsWorkout[], sinceMs: number |
   const out: RepRanges = { strength: 0, hypertrophy: 0, endurance: 0 }
   for (const w of workouts) {
     if (!inRange(w.started_at, sinceMs)) continue
-    for (const e of w.entries) {
+    for (const e of activeEntries(w)) {
       if (e.weight <= 0 || e.reps < 1) continue
       if (e.reps <= 5) out.strength++
       else if (e.reps <= 12) out.hypertrophy++
@@ -214,7 +218,8 @@ export function restStats(workouts: StatsWorkout[], sinceMs: number | null): Res
   const setRates: number[] = []
   for (const w of workouts) {
     if (!inRange(w.started_at, sinceMs)) continue
-    const times = w.entries
+    const active = activeEntries(w)
+    const times = active
       .map((e) => e.performed_at)
       .filter((t): t is number => typeof t === 'number' && Number.isFinite(t) && t > 0)
       .sort((a, b) => a - b)
@@ -223,7 +228,7 @@ export function restStats(workouts: StatsWorkout[], sinceMs: number | null): Res
       if (gapS < 900) gaps.push(gapS)
     }
     const durationS = w.duration_seconds ?? 0
-    if (durationS > 0 && w.entries.length) setRates.push(w.entries.length / (durationS / 3600))
+    if (durationS > 0 && active.length) setRates.push(active.length / (durationS / 3600))
   }
   return {
     medianRestS: median(gaps),
@@ -247,7 +252,7 @@ export function asymmetryTrend(workouts: StatsWorkout[], moveName: string): Arra
   for (const w of workouts) {
     let bestLeft = 0
     let bestRight = 0
-    for (const e of w.entries) {
+    for (const e of activeEntries(w)) {
       if (e.move_name !== moveName || e.weight <= 0) continue
       if (e.side === 'LEFT' && e.weight > bestLeft) bestLeft = e.weight
       if (e.side === 'RIGHT' && e.weight > bestRight) bestRight = e.weight
@@ -411,7 +416,7 @@ export function neglectedGroups(
   const groupByMove = new Map(moves.map((m) => [m.name.toLowerCase(), m.movement_group || 'LEGS']))
   const lastByGroup = new Map<string, number>()
   for (const w of workouts) {
-    for (const e of w.entries) {
+    for (const e of activeEntries(w)) {
       const group = groupByMove.get(e.move_name.toLowerCase()) || 'LEGS'
       if (w.started_at > (lastByGroup.get(group) ?? 0)) lastByGroup.set(group, w.started_at)
     }
@@ -439,7 +444,7 @@ export function neglectedMoves(
 ): MoveNeglect[] {
   const lastByMove = new Map<string, number>()
   for (const w of workouts) {
-    for (const e of w.entries) {
+    for (const e of activeEntries(w)) {
       const key = e.move_name.toLowerCase()
       if (w.started_at > (lastByMove.get(key) ?? 0)) lastByMove.set(key, w.started_at)
     }
@@ -969,7 +974,7 @@ export function yearInNumbers(
     yearHiit.reduce((a, w) => a + (w.duration_seconds || 0), 0) +
     yearRuns.reduce((a, w) => a + (w.duration_s || 0), 0)
   const tonnage = yearWorkouts.reduce(
-    (a, w) => a + w.entries.reduce((s, e) => s + e.reps * e.weight, 0),
+    (a, w) => a + activeEntries(w).reduce((s, e) => s + e.reps * e.weight, 0),
     0,
   )
   // PRs are judged against all-time maxes, then counted within the year.
