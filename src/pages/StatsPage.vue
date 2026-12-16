@@ -6,444 +6,456 @@
       <q-select v-model="range" :options="ranges" option-label="label" dense outlined style="width: 160px" />
     </div>
 
+    <q-tabs v-model="section" align="left" class="q-mb-lg" mobile-arrows outside-arrows>
+      <q-tab name="overview" label="Overview" />
+      <q-tab name="strength" label="Strength" />
+      <q-tab name="run" label="Running" />
+      <q-tab name="all" label="All charts" />
+    </q-tabs>
     <div class="row q-col-gutter-md">
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">Training volume per week (kg lifted)</div>
-            <v-chart :option="volumeOption" autoresize style="height: 260px" />
-          </q-card-section>
-        </q-card>
-      </div>
+      <template v-if="section === 'overview' || section === 'all'">
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Weekly activity minutes</div>
+              <v-chart v-if="activityMinutes.labels.length" :option="activityMinutesOption" autoresize style="height: 260px" />
+              <div v-else class="text-caption text-grey q-mt-sm">No activity in this range.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="row items-center">
-              <div class="text-subtitle2">Move progression</div>
-              <q-space />
-              <q-select v-model="selectedMove" :options="moveOptions" dense outlined style="width: 180px" />
-            </div>
-            <v-chart :option="progressionOption" autoresize style="height: 240px" />
-            <div v-if="selectedMovePrs" class="text-caption q-mt-sm">
-              All-time PRs: {{ selectedMovePrs.maxWeight }} kg top set ·
-              {{ selectedMovePrs.bestE1rm !== null ? selectedMovePrs.bestE1rm.toFixed(1) + ' kg e1RM' : 'no e1RM sets' }} ·
-              {{ Math.round(selectedMovePrs.maxSessionVolume) }} kg best session volume
-            </div>
-            <template v-if="selectedMoveUnilateral">
-              <div class="text-caption text-weight-medium q-mt-md">Left−right imbalance (%)</div>
-              <v-chart v-if="asymmetryPoints.length" :option="asymmetryOption" autoresize style="height: 160px" />
-              <div v-else class="text-caption text-grey">Log left and right sets to see the imbalance trend.</div>
-            </template>
-          </q-card-section>
-        </q-card>
-      </div>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Sessions per week</div>
+              <v-chart :option="frequencyOption" autoresize style="height: 260px" />
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Recent PRs</div>
-            <q-list v-if="recentPrEvents.length" dense>
-              <q-item v-for="(pr, i) in recentPrEvents" :key="i" dense>
-                <q-item-section>{{ new Date(pr.date).toLocaleDateString() }} · {{ pr.moveName }}</q-item-section>
-                <q-item-section side>
-                  {{ pr.kind === 'weight' ? pr.value + ' kg top set' : pr.value.toFixed(1) + ' kg e1RM' }}
-                </q-item-section>
-              </q-item>
-            </q-list>
-            <div v-else class="text-caption text-grey">PRs appear once you log weighted sets.</div>
-          </q-card-section>
-        </q-card>
-      </div>
-
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Balance</div>
-            <template v-if="hasTonnage">
-              <div class="q-mb-sm">
-                Push:pull ratio —
-                <b v-if="pushPull !== null">{{ pushPull.toFixed(2) }} : 1</b>
-                <span v-else class="text-grey">needs pull tonnage</span>
-              </div>
-              <div class="row">
-                <div class="col-6">
-                  <q-list dense>
-                    <q-item v-for="g in ['PUSH', 'PULL', 'LEGS']" :key="g" dense>
-                      <q-item-section>{{ g }}</q-item-section>
-                      <q-item-section side>{{ Math.round(groupTonnage[g] || 0).toLocaleString() }} kg</q-item-section>
-                    </q-item>
-                  </q-list>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Year in numbers · {{ yearStats.year }}</div>
+              <template v-if="yearHasData">
+                <div class="row text-center">
+                  <div class="col-4">
+                    <div class="text-h6">{{ yearStats.strengthSessions + yearStats.hiitSessions + yearStats.runSessions }}</div>
+                    <div class="text-caption text-grey">sessions</div>
+                  </div>
+                  <div class="col-4">
+                    <div class="text-h6">{{ yearStats.totalHours }}</div>
+                    <div class="text-caption text-grey">hours</div>
+                  </div>
+                  <div class="col-4">
+                    <div class="text-h6">{{ yearStats.prCount }}</div>
+                    <div class="text-caption text-grey">PRs</div>
+                  </div>
                 </div>
-                <div class="col-6">
-                  <q-list dense>
-                    <q-item v-for="h in ['UPPER', 'LOWER', 'CORE']" :key="h" dense>
-                      <q-item-section>{{ h }}</q-item-section>
-                      <q-item-section side>{{ Math.round(heightTonnage[h] || 0).toLocaleString() }} kg</q-item-section>
-                    </q-item>
-                  </q-list>
+                <q-separator class="q-my-sm" />
+                <div class="text-caption">
+                  {{ yearStats.strengthSessions }} strength · {{ yearStats.hiitSessions }} HIIT ·
+                  {{ yearStats.runSessions }} runs · {{ yearStats.tonnage.toLocaleString() }} kg lifted ·
+                  {{ yearStats.runKm }} km covered
                 </div>
-              </div>
-            </template>
-            <div v-else class="text-caption text-grey">No weighted sets in this range.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+              </template>
+              <div v-else class="text-caption text-grey">No activity logged in {{ yearStats.year }} yet.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-3">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">Rep ranges (sets)</div>
-            <v-chart v-if="hasRepRanges" :option="repRangeOption" autoresize style="height: 220px" />
-            <div v-else class="text-caption text-grey q-mt-sm">No weighted sets in this range.</div>
-          </q-card-section>
-        </q-card>
-      </div>
-
-      <div class="col-12 col-md-3">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Rest &amp; density</div>
-            <template v-if="rest.medianRestS !== null || rest.setsPerHour !== null">
+        <div v-if="adherence" class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Regime adherence</div>
               <div class="q-mb-xs">
-                Median rest: <b>{{ rest.medianRestS !== null ? formatRunTime(rest.medianRestS) : '—' }}</b>
+                Fulfilled <b>{{ adherence.fulfilled }}</b> of <b>{{ adherence.planned }}</b> planned slots
+                <b v-if="adherence.percent !== null">({{ Math.round(adherence.percent) }}%)</b>
               </div>
-              <div>Sets per hour: <b>{{ rest.setsPerHour !== null ? rest.setsPerHour.toFixed(1) : '—' }}</b></div>
-              <div class="text-caption text-grey q-mt-sm">Gaps of 15 min or more are ignored.</div>
-            </template>
-            <div v-else class="text-caption text-grey">No timed sets in this range.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+              <div class="q-mb-xs">
+                Average slip:
+                <b>{{ adherence.avgSlipDays !== null ? formatSlip(adherence.avgSlipDays) : '—' }}</b>
+              </div>
+              <div>Loops completed: <b>{{ adherence.completedLoops }}</b></div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div v-if="adherence" class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Regime adherence</div>
-            <div class="q-mb-xs">
-              Fulfilled <b>{{ adherence.fulfilled }}</b> of <b>{{ adherence.planned }}</b> planned slots
-              <b v-if="adherence.percent !== null">({{ Math.round(adherence.percent) }}%)</b>
-            </div>
-            <div class="q-mb-xs">
-              Average slip:
-              <b>{{ adherence.avgSlipDays !== null ? formatSlip(adherence.avgSlipDays) : '—' }}</b>
-            </div>
-            <div>Loops completed: <b>{{ adherence.completedLoops }}</b></div>
-          </q-card-section>
-        </q-card>
-      </div>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">HIIT minutes per week</div>
+              <v-chart :option="hiitOption" autoresize style="height: 220px" />
+              <div v-if="longestHiitSession" class="text-caption q-mt-xs">
+                Longest session: {{ formatRunTime(longestHiitSession.durationS) }}
+                ({{ new Date(longestHiitSession.startedAt).toLocaleDateString() }})
+              </div>
+              <q-list v-if="hiitMoveSeconds.length" dense class="q-mt-xs">
+                <q-item v-for="row in hiitMoveSeconds" :key="row.moveName" dense>
+                  <q-item-section>{{ row.moveName }}</q-item-section>
+                  <q-item-section side>{{ Math.round(row.workS / 60) }} min work</q-item-section>
+                </q-item>
+              </q-list>
+              <div v-if="!longestHiitSession" class="text-caption text-grey q-mt-sm">No HIIT sessions yet.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Year in numbers · {{ yearStats.year }}</div>
-            <template v-if="yearHasData">
-              <div class="row text-center">
-                <div class="col-4">
-                  <div class="text-h6">{{ yearStats.strengthSessions + yearStats.hiitSessions + yearStats.runSessions }}</div>
-                  <div class="text-caption text-grey">sessions</div>
+        <div class="col-12">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Habits</div>
+              <template v-if="hasAnySession">
+                <div class="q-mb-sm">
+                  Current streak: <b>{{ habitStreaks.current }}</b> {{ habitStreaks.current === 1 ? 'day' : 'days' }} ·
+                  Longest: <b>{{ habitStreaks.longest }}</b> {{ habitStreaks.longest === 1 ? 'day' : 'days' }}
                 </div>
-                <div class="col-4">
-                  <div class="text-h6">{{ yearStats.totalHours }}</div>
-                  <div class="text-caption text-grey">hours</div>
+                <div style="overflow-x: auto" class="q-mb-md">
+                  <div style="display: grid; grid-template-rows: repeat(7, 12px); grid-auto-flow: column; grid-auto-columns: 12px; gap: 2px">
+                    <template v-for="(week, wi) in heatmap" :key="wi">
+                      <div
+                        v-for="cell in week"
+                        :key="cell.date"
+                        :title="`${cell.date}: ${cell.count}`"
+                        :style="`border-radius: 2px; background: ${heatColor(cell.count)}`"
+                      ></div>
+                    </template>
+                  </div>
+                  <div class="text-caption text-grey q-mt-xs">Last 26 weeks, Mon–Sun; darker = more sessions.</div>
                 </div>
-                <div class="col-4">
-                  <div class="text-h6">{{ yearStats.prCount }}</div>
-                  <div class="text-caption text-grey">PRs</div>
+                <div class="row q-col-gutter-md">
+                  <div class="col-12 col-md-6">
+                    <div class="text-caption text-weight-medium">Sessions by weekday</div>
+                    <v-chart :option="weekdayOption" autoresize style="height: 180px" />
+                  </div>
+                  <div class="col-12 col-md-6">
+                    <div class="text-caption text-weight-medium">Sessions by start hour</div>
+                    <v-chart :option="hourOption" autoresize style="height: 180px" />
+                  </div>
                 </div>
-              </div>
-              <q-separator class="q-my-sm" />
-              <div class="text-caption">
-                {{ yearStats.strengthSessions }} strength · {{ yearStats.hiitSessions }} HIIT ·
-                {{ yearStats.runSessions }} runs · {{ yearStats.tonnage.toLocaleString() }} kg lifted ·
-                {{ yearStats.runKm }} km covered
-              </div>
-            </template>
-            <div v-else class="text-caption text-grey">No activity logged in {{ yearStats.year }} yet.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+              </template>
+              <div v-else class="text-caption text-grey">Habits appear after your first finished workout.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Habits</div>
-            <template v-if="hasAnySession">
-              <div class="q-mb-sm">
-                Current streak: <b>{{ habitStreaks.current }}</b> {{ habitStreaks.current === 1 ? 'day' : 'days' }} ·
-                Longest: <b>{{ habitStreaks.longest }}</b> {{ habitStreaks.longest === 1 ? 'day' : 'days' }}
-              </div>
-              <div style="overflow-x: auto" class="q-mb-md">
-                <div style="display: grid; grid-template-rows: repeat(7, 12px); grid-auto-flow: column; grid-auto-columns: 12px; gap: 2px">
-                  <template v-for="(week, wi) in heatmap" :key="wi">
-                    <div
-                      v-for="cell in week"
-                      :key="cell.date"
-                      :title="`${cell.date}: ${cell.count}`"
-                      :style="`border-radius: 2px; background: ${heatColor(cell.count)}`"
-                    ></div>
-                  </template>
-                </div>
-                <div class="text-caption text-grey q-mt-xs">Last 26 weeks, Mon–Sun; darker = more sessions.</div>
-              </div>
-              <div class="row q-col-gutter-md">
-                <div class="col-12 col-md-6">
-                  <div class="text-caption text-weight-medium">Sessions by weekday</div>
-                  <v-chart :option="weekdayOption" autoresize style="height: 180px" />
-                </div>
-                <div class="col-12 col-md-6">
-                  <div class="text-caption text-weight-medium">Sessions by start hour</div>
-                  <v-chart :option="hourOption" autoresize style="height: 180px" />
-                </div>
-              </div>
-            </template>
-            <div v-else class="text-caption text-grey">Habits appear after your first finished workout.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+      </template>
+      <template v-if="section === 'strength' || section === 'all'">
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Training volume per week (kg lifted)</div>
+              <v-chart :option="volumeOption" autoresize style="height: 260px" />
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Neglect</div>
-            <template v-if="hasAnyStrength">
-              <q-list dense class="q-mb-sm">
-                <q-item v-for="g in groupNeglect" :key="g.group" dense>
-                  <q-item-section>{{ g.group }}</q-item-section>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="row items-center">
+                <div class="text-subtitle2">Move progression</div>
+                <q-space />
+                <q-select v-model="selectedMove" :options="moveOptions" dense outlined style="width: 180px" />
+              </div>
+              <v-chart :option="progressionOption" autoresize style="height: 240px" />
+              <div v-if="selectedMovePrs" class="text-caption q-mt-sm">
+                All-time PRs: {{ selectedMovePrs.maxWeight }} kg top set ·
+                {{ selectedMovePrs.bestE1rm !== null ? selectedMovePrs.bestE1rm.toFixed(1) + ' kg e1RM' : 'no e1RM sets' }} ·
+                {{ Math.round(selectedMovePrs.maxSessionVolume) }} kg best session volume
+              </div>
+              <template v-if="selectedMoveUnilateral">
+                <div class="text-caption text-weight-medium q-mt-md">Left−right imbalance (%)</div>
+                <v-chart v-if="asymmetryPoints.length" :option="asymmetryOption" autoresize style="height: 160px" />
+                <div v-else class="text-caption text-grey">Log left and right sets to see the imbalance trend.</div>
+              </template>
+            </q-card-section>
+          </q-card>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Recent PRs</div>
+              <q-list v-if="recentPrEvents.length" dense>
+                <q-item v-for="(pr, i) in recentPrEvents" :key="i" dense>
+                  <q-item-section>{{ new Date(pr.date).toLocaleDateString() }} · {{ pr.moveName }}</q-item-section>
                   <q-item-section side>
-                    {{ g.daysSince === null ? 'never trained' : g.daysSince === 0 ? 'today' : `${g.daysSince} d ago` }}
+                    {{ pr.kind === 'weight' ? pr.value + ' kg top set' : pr.value.toFixed(1) + ' kg e1RM' }}
                   </q-item-section>
                 </q-item>
               </q-list>
-              <div class="text-caption text-weight-medium q-mb-xs">Stale moves (30+ days)</div>
-              <q-list v-if="staleMoves.length" dense>
-                <q-item v-for="m in staleMoves" :key="m.name" dense>
-                  <q-item-section>{{ m.name }}</q-item-section>
-                  <q-item-section side>{{ m.daysSince === null ? 'never' : `${m.daysSince} d` }}</q-item-section>
+              <div v-else class="text-caption text-grey">PRs appear once you log weighted sets.</div>
+            </q-card-section>
+          </q-card>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Balance</div>
+              <template v-if="hasTonnage">
+                <div class="q-mb-sm">
+                  Push:pull ratio —
+                  <b v-if="pushPull !== null">{{ pushPull.toFixed(2) }} : 1</b>
+                  <span v-else class="text-grey">needs pull tonnage</span>
+                </div>
+                <div class="row">
+                  <div class="col-6">
+                    <q-list dense>
+                      <q-item v-for="g in ['PUSH', 'PULL', 'LEGS']" :key="g" dense>
+                        <q-item-section>{{ g }}</q-item-section>
+                        <q-item-section side>{{ Math.round(groupTonnage[g] || 0).toLocaleString() }} kg</q-item-section>
+                      </q-item>
+                    </q-list>
+                  </div>
+                  <div class="col-6">
+                    <q-list dense>
+                      <q-item v-for="h in ['UPPER', 'LOWER', 'CORE']" :key="h" dense>
+                        <q-item-section>{{ h }}</q-item-section>
+                        <q-item-section side>{{ Math.round(heightTonnage[h] || 0).toLocaleString() }} kg</q-item-section>
+                      </q-item>
+                    </q-list>
+                  </div>
+                </div>
+              </template>
+              <div v-else class="text-caption text-grey">No weighted sets in this range.</div>
+            </q-card-section>
+          </q-card>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Rep ranges (sets)</div>
+              <v-chart v-if="hasRepRanges" :option="repRangeOption" autoresize style="height: 220px" />
+              <div v-else class="text-caption text-grey q-mt-sm">No weighted sets in this range.</div>
+            </q-card-section>
+          </q-card>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Rest &amp; density</div>
+              <template v-if="rest.medianRestS !== null || rest.setsPerHour !== null">
+                <div class="q-mb-xs">
+                  Median rest: <b>{{ rest.medianRestS !== null ? formatRunTime(rest.medianRestS) : '—' }}</b>
+                </div>
+                <div>Sets per hour: <b>{{ rest.setsPerHour !== null ? rest.setsPerHour.toFixed(1) : '—' }}</b></div>
+                <div class="text-caption text-grey q-mt-sm">Gaps of 15 min or more are ignored.</div>
+              </template>
+              <div v-else class="text-caption text-grey">No timed sets in this range.</div>
+            </q-card-section>
+          </q-card>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Set composition by group</div>
+              <v-chart :option="compositionOption" autoresize style="height: 260px" />
+            </q-card-section>
+          </q-card>
+        </div>
+
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Moves to revisit</div>
+              <template v-if="hasAnyStrength">
+                <q-list dense class="q-mb-sm">
+                  <q-item v-for="g in groupNeglect" :key="g.group" dense>
+                    <q-item-section>{{ g.group }}</q-item-section>
+                    <q-item-section side>
+                      {{ g.daysSince === null ? 'never trained' : g.daysSince === 0 ? 'today' : `${g.daysSince} d ago` }}
+                    </q-item-section>
+                  </q-item>
+                </q-list>
+                <div class="text-caption text-weight-medium q-mb-xs">Stale moves (30+ days)</div>
+                <q-list v-if="staleMoves.length" dense>
+                  <q-item v-for="m in staleMoves" :key="m.name" dense>
+                    <q-item-section>{{ m.name }}</q-item-section>
+                    <q-item-section side>{{ m.daysSince === null ? 'never' : `${m.daysSince} d` }}</q-item-section>
+                  </q-item>
+                </q-list>
+                <div v-else class="text-caption text-grey">No enabled move is stale. Nice.</div>
+              </template>
+              <div v-else class="text-caption text-grey">Neglect tracking appears after your first strength workout.</div>
+            </q-card-section>
+          </q-card>
+        </div>
+
+      </template>
+      <template v-if="section === 'run' || section === 'all'">
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Run distance per week (km)</div>
+              <v-chart :option="runDistanceOption" autoresize style="height: 260px" />
+              <q-list v-if="runBreakdown.length" dense class="q-mt-sm">
+                <q-item v-for="row in runBreakdown" :key="row.activity" dense>
+                  <q-item-section>{{ activityLabel(row.activity) }}</q-item-section>
+                  <q-item-section side>
+                    {{ row.count }} · {{ row.distanceKm > 0 ? row.distanceKm.toFixed(1) + ' km' : '—' }} ·
+                    {{ formatBreakdownDuration(row.durationS) }}
+                  </q-item-section>
                 </q-item>
               </q-list>
-              <div v-else class="text-caption text-grey">No enabled move is stale. Nice.</div>
-            </template>
-            <div v-else class="text-caption text-grey">Neglect tracking appears after your first strength workout.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">Weekly activity minutes</div>
-            <v-chart v-if="activityMinutes.labels.length" :option="activityMinutesOption" autoresize style="height: 260px" />
-            <div v-else class="text-caption text-grey q-mt-sm">No activity in this range.</div>
-          </q-card-section>
-        </q-card>
-      </div>
-
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">Sessions per week</div>
-            <v-chart :option="frequencyOption" autoresize style="height: 260px" />
-          </q-card-section>
-        </q-card>
-      </div>
-
-      <div class="col-12 col-md-3">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">Set composition by group</div>
-            <v-chart :option="compositionOption" autoresize style="height: 260px" />
-          </q-card-section>
-        </q-card>
-      </div>
-
-      <div class="col-12 col-md-3">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">HIIT minutes per week</div>
-            <v-chart :option="hiitOption" autoresize style="height: 220px" />
-            <div v-if="longestHiitSession" class="text-caption q-mt-xs">
-              Longest session: {{ formatRunTime(longestHiitSession.durationS) }}
-              ({{ new Date(longestHiitSession.startedAt).toLocaleDateString() }})
-            </div>
-            <q-list v-if="hiitMoveSeconds.length" dense class="q-mt-xs">
-              <q-item v-for="row in hiitMoveSeconds" :key="row.moveName" dense>
-                <q-item-section>{{ row.moveName }}</q-item-section>
-                <q-item-section side>{{ Math.round(row.workS / 60) }} min work</q-item-section>
-              </q-item>
-            </q-list>
-            <div v-if="!longestHiitSession" class="text-caption text-grey q-mt-sm">No HIIT sessions yet.</div>
-          </q-card-section>
-        </q-card>
-      </div>
-
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">Run distance per week (km)</div>
-            <v-chart :option="runDistanceOption" autoresize style="height: 260px" />
-            <q-list v-if="runBreakdown.length" dense class="q-mt-sm">
-              <q-item v-for="row in runBreakdown" :key="row.activity" dense>
-                <q-item-section>{{ activityLabel(row.activity) }}</q-item-section>
-                <q-item-section side>
-                  {{ row.count }} · {{ row.distanceKm > 0 ? row.distanceKm.toFixed(1) + ' km' : '—' }} ·
-                  {{ formatBreakdownDuration(row.durationS) }}
-                </q-item-section>
-              </q-item>
-            </q-list>
-          </q-card-section>
-        </q-card>
-      </div>
-
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="row items-center q-mb-sm">
-              <div class="text-subtitle2">Route progression</div>
-              <q-space />
-              <q-select
-                v-model="selectedRoute" :options="routeOptions" dense outlined clearable
-                label="Route" style="width: 180px"
-              />
-            </div>
-            <template v-if="attempts.length">
-              <!-- bestAttempt is non-null whenever attempts is non-empty. -->
-              <div class="text-caption q-mb-sm">
-                {{ attempts.length }} attempts ·
-                best {{ formatRunTime(bestAttempt!.duration_s) }}
-                ({{ new Date(bestAttempt!.started_at).toLocaleDateString() }})
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="row items-center q-mb-sm">
+                <div class="text-subtitle2">Route progression</div>
+                <q-space />
+                <q-select
+                  v-model="selectedRoute" :options="routeOptions" dense outlined clearable
+                  label="Route" style="width: 180px"
+                />
               </div>
-              <v-chart v-if="attempts.length >= 2" :option="routeOption" autoresize style="height: 200px" />
-              <q-markup-table dense flat>
-                <thead>
-                  <tr><th class="text-left">Date</th><th class="text-left">Time</th><th class="text-left">Pace</th></tr>
-                </thead>
-                <tbody>
-                  <tr v-for="a in [...attempts].reverse()" :key="a.started_at"
-                      :class="a.started_at === bestAttempt!.started_at ? 'text-positive' : ''">
-                    <td>{{ new Date(a.started_at).toLocaleDateString() }}</td>
-                    <td>{{ formatRunTime(a.duration_s) }}</td>
-                    <td>{{ formatRunPace(a.avg_pace_s_per_km) }}</td>
-                  </tr>
-                </tbody>
-              </q-markup-table>
-            </template>
-            <div v-else class="text-caption text-grey">Tag runs with a route name to compare attempts.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+              <template v-if="attempts.length">
+                <!-- bestAttempt is non-null whenever attempts is non-empty. -->
+                <div class="text-caption q-mb-sm">
+                  {{ attempts.length }} attempts ·
+                  best {{ formatRunTime(bestAttempt!.duration_s) }}
+                  ({{ new Date(bestAttempt!.started_at).toLocaleDateString() }})
+                </div>
+                <v-chart v-if="attempts.length >= 2" :option="routeOption" autoresize style="height: 200px" />
+                <q-markup-table dense flat>
+                  <thead>
+                    <tr><th class="text-left">Date</th><th class="text-left">Time</th><th class="text-left">Pace</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="a in [...attempts].reverse()" :key="a.started_at"
+                        :class="a.started_at === bestAttempt!.started_at ? 'text-positive' : ''">
+                      <td>{{ new Date(a.started_at).toLocaleDateString() }}</td>
+                      <td>{{ formatRunTime(a.duration_s) }}</td>
+                      <td>{{ formatRunPace(a.avg_pace_s_per_km) }}</td>
+                    </tr>
+                  </tbody>
+                </q-markup-table>
+              </template>
+              <div v-else class="text-caption text-grey">Tag runs with a route name to compare attempts.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="row items-center q-mb-sm">
-              <div class="text-subtitle2">Pace trend</div>
-              <q-space />
-              <q-select
-                v-model="selectedActivity" :options="activityOptions" dense outlined
-                :option-label="activityLabel" style="width: 160px"
-              />
-            </div>
-            <v-chart v-if="pacePoints.length" :option="paceOption" autoresize style="height: 220px" />
-            <div v-else class="text-caption text-grey">Log runs with a distance to see the pace trend.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="row items-center q-mb-sm">
+                <div class="text-subtitle2">Pace trend</div>
+                <q-space />
+                <q-select
+                  v-model="selectedActivity" :options="activityOptions" dense outlined
+                  :option-label="activityLabel" style="width: 160px"
+                />
+              </div>
+              <v-chart v-if="pacePoints.length" :option="paceOption" autoresize style="height: 220px" />
+              <div v-else class="text-caption text-grey">Log runs with a distance to see the pace trend.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Heart rate</div>
-            <template v-if="heartRateSummary.totalCount > 0">
-              <div class="q-mb-xs">Strength sessions with HR: <b>{{ heartRateSummary.strengthCount }}</b></div>
-              <div class="q-mb-xs">HIIT sessions with HR: <b>{{ heartRateSummary.hiitCount }}</b></div>
-              <div class="q-mb-xs">Runs with HR data: <b>{{ heartRateSummary.runCount }}</b></div>
-              <div class="q-mb-xs">Average session HR: <b>{{ heartRateSummary.avgOfAvg !== null ? Math.round(heartRateSummary.avgOfAvg) + ' bpm' : '—' }}</b></div>
-              <div>Max recorded HR: <b>{{ heartRateSummary.maxBpm !== null ? heartRateSummary.maxBpm + ' bpm' : '—' }}</b></div>
-            </template>
-            <div v-else class="text-caption text-grey">Heart rate appears after you sync workouts with a sensor.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Heart rate</div>
+              <template v-if="heartRateSummary.totalCount > 0">
+                <div class="q-mb-xs">Strength sessions with HR: <b>{{ heartRateSummary.strengthCount }}</b></div>
+                <div class="q-mb-xs">HIIT sessions with HR: <b>{{ heartRateSummary.hiitCount }}</b></div>
+                <div class="q-mb-xs">Runs with HR data: <b>{{ heartRateSummary.runCount }}</b></div>
+                <div class="q-mb-xs">Average session HR: <b>{{ heartRateSummary.avgOfAvg !== null ? Math.round(heartRateSummary.avgOfAvg) + ' bpm' : '—' }}</b></div>
+                <div>Max recorded HR: <b>{{ heartRateSummary.maxBpm !== null ? heartRateSummary.maxBpm + ' bpm' : '—' }}</b></div>
+              </template>
+              <div v-else class="text-caption text-grey">Heart rate appears after you sync workouts with a sensor.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Run records &amp; milestones</div>
-            <q-list v-if="runRecords.length" dense class="q-mb-sm">
-              <q-item v-for="r in runRecords" :key="r.distance_km" dense>
-                <q-item-section>Best {{ r.distance_km }} km</q-item-section>
-                <q-item-section side>
-                  {{ formatRecordTime(r.seconds) }} · {{ new Date(r.run_started_at).toLocaleDateString() }}
-                </q-item-section>
-              </q-item>
-            </q-list>
-            <template v-if="dataset.data.run_workouts.length">
-              <q-list dense>
-                <q-item dense>
-                  <q-item-section>Fastest km</q-item-section>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Run records &amp; milestones</div>
+              <q-list v-if="runRecords.length" dense class="q-mb-sm">
+                <q-item v-for="r in runRecords" :key="r.distance_km" dense>
+                  <q-item-section>Best {{ r.distance_km }} km</q-item-section>
                   <q-item-section side>
-                    {{ bestKm ? `${formatRunTime(bestKm.seconds)} (${new Date(bestKm.startedAt).toLocaleDateString()})` : 'needs km splits' }}
-                  </q-item-section>
-                </q-item>
-                <q-item dense>
-                  <q-item-section>Longest run</q-item-section>
-                  <q-item-section side>
-                    {{ maxRun ? `${maxRun.km} km (${new Date(maxRun.startedAt).toLocaleDateString()})` : 'needs a distance' }}
-                  </q-item-section>
-                </q-item>
-                <q-item dense>
-                  <q-item-section>Negative splits</q-item-section>
-                  <q-item-section side>
-                    {{ negSplits.sharePct !== null
-                      ? `${negSplits.negative} of ${negSplits.eligible} runs (${Math.round(negSplits.sharePct)}%)`
-                      : 'needs 2+ km splits' }}
-                  </q-item-section>
-                </q-item>
-                <q-item dense>
-                  <q-item-section>Treadmill share</q-item-section>
-                  <q-item-section side>
-                    {{ treadmill.totalCount
-                      ? `${treadmill.count} of ${treadmill.totalCount} · ${treadmill.km} of ${treadmill.totalKm} km`
-                      : '—' }}
+                    {{ formatRecordTime(r.seconds) }} · {{ new Date(r.run_started_at).toLocaleDateString() }}
                   </q-item-section>
                 </q-item>
               </q-list>
-              <q-separator class="q-my-sm" />
-              <div class="text-caption text-weight-medium q-mb-xs">Milestones</div>
-              <q-list dense>
-                <q-item v-for="m in milestones" :key="m.activity" dense>
-                  <q-item-section>{{ activityLabel(m.activity) }}</q-item-section>
-                  <q-item-section side>{{ m.yearKm }} km this year · {{ m.allTimeKm }} km all-time</q-item-section>
-                </q-item>
-              </q-list>
-            </template>
-            <div v-else class="text-caption text-grey">Records appear after your first run.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+              <template v-if="dataset.data.run_workouts.length">
+                <q-list dense>
+                  <q-item dense>
+                    <q-item-section>Fastest km</q-item-section>
+                    <q-item-section side>
+                      {{ bestKm ? `${formatRunTime(bestKm.seconds)} (${new Date(bestKm.startedAt).toLocaleDateString()})` : 'needs km splits' }}
+                    </q-item-section>
+                  </q-item>
+                  <q-item dense>
+                    <q-item-section>Longest run</q-item-section>
+                    <q-item-section side>
+                      {{ maxRun ? `${maxRun.km} km (${new Date(maxRun.startedAt).toLocaleDateString()})` : 'needs a distance' }}
+                    </q-item-section>
+                  </q-item>
+                  <q-item dense>
+                    <q-item-section>Negative splits</q-item-section>
+                    <q-item-section side>
+                      {{ negSplits.sharePct !== null
+                        ? `${negSplits.negative} of ${negSplits.eligible} runs (${Math.round(negSplits.sharePct)}%)`
+                        : 'needs 2+ km splits' }}
+                    </q-item-section>
+                  </q-item>
+                  <q-item dense>
+                    <q-item-section>Treadmill share</q-item-section>
+                    <q-item-section side>
+                      {{ treadmill.totalCount
+                        ? `${treadmill.count} of ${treadmill.totalCount} · ${treadmill.km} of ${treadmill.totalKm} km`
+                        : '—' }}
+                    </q-item-section>
+                  </q-item>
+                </q-list>
+                <q-separator class="q-my-sm" />
+                <div class="text-caption text-weight-medium q-mb-xs">Milestones</div>
+                <q-list dense>
+                  <q-item v-for="m in milestones" :key="m.activity" dense>
+                    <q-item-section>{{ activityLabel(m.activity) }}</q-item-section>
+                    <q-item-section side>{{ m.yearKm }} km this year · {{ m.allTimeKm }} km all-time</q-item-section>
+                  </q-item>
+                </q-list>
+              </template>
+              <div v-else class="text-caption text-grey">Records appear after your first run.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12 col-md-6">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2">Pace zones (minutes per km pace)</div>
-            <v-chart v-if="hasPaceZones" :option="paceZoneOption" autoresize style="height: 220px" />
-            <div v-else class="text-caption text-grey q-mt-sm">Pace zones need runs with km splits in this range.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+        <div class="col-12 col-md-6">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">Pace zones (minutes per km pace)</div>
+              <v-chart v-if="hasPaceZones" :option="paceZoneOption" autoresize style="height: 220px" />
+              <div v-else class="text-caption text-grey q-mt-sm">Pace zones need runs with km splits in this range.</div>
+            </q-card-section>
+          </q-card>
+        </div>
 
-      <div class="col-12">
-        <q-card flat bordered>
-          <q-card-section>
-            <div class="text-subtitle2 q-mb-sm">Route heatmap</div>
-            <q-expansion-item v-if="heatmapRoutes.length" dense :label="`Show map (${heatmapRoutes.length} routes)`">
-              <RouteHeatmap :routes="heatmapRoutes" />
-            </q-expansion-item>
-            <div v-else class="text-caption text-grey">GPS-tracked runs show up here as overlaid routes.</div>
-          </q-card-section>
-        </q-card>
-      </div>
+        <div class="col-12">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2 q-mb-sm">Route heatmap</div>
+              <q-expansion-item v-if="heatmapRoutes.length" dense :label="`Show map (${heatmapRoutes.length} routes)`">
+                <RouteHeatmap :routes="heatmapRoutes" />
+              </q-expansion-item>
+              <div v-else class="text-caption text-grey">GPS-tracked runs show up here as overlaid routes.</div>
+            </q-card-section>
+          </q-card>
+        </div>
+      </template>
     </div>
   </q-page>
 </template>
@@ -508,9 +520,10 @@ use([CanvasRenderer, BarChart, LineChart, PieChart, GridComponent, TooltipCompon
 const dataset = useDatasetStore()
 
 // Validated categorical slots (dataviz palette, light mode).
-const BLUE = '#2a78d6'
-const AQUA = '#1baf7a'
-const YELLOW = '#eda100'
+const section = ref('overview')
+const BLUE = '#5842da'
+const AQUA = '#138876'
+const YELLOW = '#e67739'
 
 const ranges: Array<{ label: string; days: number | null }> = [
   { label: 'Last 30 days', days: 30 },
@@ -638,7 +651,7 @@ const habitStreaks = computed(() => streaks(new Set(dayCounts.value.keys()), loc
 const heatmap = computed(() => heatmapWeeks(dayCounts.value, Date.now()))
 
 // Sequential single-hue ramp (aqua, light → dark) for day intensity.
-const HEAT_COLORS = ['#edf0f2', '#b8e4d2', '#6fccaa', '#1baf7a', '#0e7a54']
+const HEAT_COLORS = ['#edf0f2', '#b8e4d2', '#6fccaa', '#138876', '#0e7a54']
 const heatColor = (count: number) => HEAT_COLORS[Math.min(count, HEAT_COLORS.length - 1)]
 
 const weekdayOption = computed(() => ({

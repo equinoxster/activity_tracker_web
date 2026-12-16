@@ -1,14 +1,13 @@
 <template>
   <q-page padding>
-    <div class="row items-center q-gutter-sm q-mb-md">
-      <div class="text-h6">Progress photos</div>
-      <q-space />
+    <div class="photo-tools">
+      <h1>Progress photos</h1>
       <q-btn
-        flat color="primary" icon="play_arrow" label="Play"
-        :disable="photos.items.length < 2" @click="startSlideshow"
+        v-if="photos.items.length > 1" flat color="primary" icon="play_arrow" label="Slideshow"
+        @click="startSlideshow"
       />
-      <q-input v-model="photoDate" dense outlined type="date" style="width: 160px" />
-      <q-btn color="primary" icon="upload" label="Upload photo" @click="fileInput!.click()" />
+      <q-input v-model="photoDate" label="Photo date" dense outlined type="date" style="width: 160px" />
+      <q-btn color="primary" icon="upload" label="Upload photo" :loading="uploading" @click="fileInput!.click()" />
       <input
         ref="fileInput" type="file" accept="image/*" style="display: none"
         @change="onFilePicked"
@@ -18,19 +17,21 @@
     <q-banner v-if="photos.error" dense class="bg-red-1 text-red-9 q-mb-md">{{ photos.error }}</q-banner>
     <q-inner-loading :showing="photos.loading" />
 
-    <div v-if="!photos.loading && !photos.items.length" class="text-grey q-mt-lg">
-      No progression photos yet. Upload one to start your timeline.
+    <div v-if="!photos.error && !photos.loading && !photos.items.length" class="empty">
+      <q-icon name="add_a_photo" size="38px" color="primary" />
+      <h2>Start your photo timeline</h2>
+      <p>Choose the date a photo was taken, then upload it. Add a second photo to play a slideshow.</p>
     </div>
 
     <div class="timeline">
       <div v-for="group in groups" :key="group.day" class="timeline-row">
-        <div
+        <button type="button" :aria-label="group.label" :aria-expanded="expandedDays.has(group.day)"
           class="timeline-bubble" :class="{ open: expandedDays.has(group.day) }"
           @click="toggleDay(group.day)"
         >
-          <div class="bubble-day">{{ group.day.slice(8) }}</div>
-          <div class="bubble-month">{{ monthOf(group) }}</div>
-        </div>
+          <span class="bubble-day">{{ group.day.slice(8) }}</span>
+          <span class="bubble-month">{{ monthOf(group) }}</span>
+        </button>
         <div class="timeline-body">
           <div class="cursor-pointer" @click="toggleDay(group.day)">
             <div class="text-subtitle2">{{ group.label }}</div>
@@ -86,9 +87,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineComponent, h, onMounted, onUnmounted, ref } from 'vue'
+import { computed, watch, defineComponent, h, onMounted, onUnmounted, ref } from 'vue'
 import type { PropType } from 'vue'
 import { useQuasar } from 'quasar'
+import { localIsoDate } from '../statsCalc'
 import { usePhotosStore } from '../stores/photos'
 import { groupByDay, slideshowOrder } from '../photoTimeline'
 import type { PhotoDayGroup } from '../photoTimeline'
@@ -97,7 +99,8 @@ import type { RemotePhoto } from '../types'
 const photos = usePhotosStore()
 const $q = useQuasar()
 const fileInput = ref<HTMLInputElement | null>(null)
-const photoDate = ref(new Date().toISOString().slice(0, 10))
+const uploading = ref(false)
+const photoDate = ref(localIsoDate(Date.now()))
 const viewer = ref<{ open: boolean; photo: RemotePhoto | null; url: string }>({ open: false, photo: null, url: '' })
 
 onMounted(() => photos.load())
@@ -115,14 +118,12 @@ function toggleDay(day: string) {
 }
 
 // The newest day starts expanded once the first load lands.
-const stopSeed = computed(() => {
-  if (!seededNewest && groups.value.length) {
+watch(groups, (days) => {
+  if (!seededNewest && days.length) {
     seededNewest = true
-    expandedDays.value = new Set([groups.value[0]!.day])
+    expandedDays.value = new Set([days[0].day])
   }
-  return true
-})
-void stopSeed.value
+}, { immediate: true })
 
 function monthOf(group: PhotoDayGroup): string {
   return new Date(group.photos[0]!.taken_at).toLocaleDateString(undefined, { month: 'short' })
@@ -174,7 +175,15 @@ async function onFilePicked(event: Event) {
   input.value = ''
   if (!file) return
   const takenAt = photoDate.value ? Date.parse(photoDate.value + 'T12:00:00') : Date.now()
-  await photos.upload(file, takenAt)
+  uploading.value = true
+  try {
+    await photos.upload(file, takenAt)
+    if (!photos.error) expandedDays.value.add(localIsoDate(takenAt))
+  } catch {
+    $q.notify({ type: 'negative', message: 'Could not open this photo. Try a different image.' })
+  } finally {
+    uploading.value = false
+  }
 }
 
 async function openPhoto(p: RemotePhoto) {
@@ -214,10 +223,12 @@ const PhotoThumb = defineComponent({
     })
     return () =>
       h(
-        'div',
+        'button',
         {
+          type: 'button',
+          'aria-label': 'View photo from ' + formatDate(props.photo.taken_at),
           style:
-            'width: 140px; height: 140px; cursor: pointer; overflow: hidden; border-radius: 6px; background: #eceff1',
+            'border: 0; padding: 0; width: 140px; height: 140px; cursor: pointer; overflow: hidden; border-radius: 6px; background: #eceff1',
           onClick: () => emit('open'),
         },
         url.value
@@ -229,6 +240,15 @@ const PhotoThumb = defineComponent({
 </script>
 
 <style scoped>
+.photo-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 24px; }
+.photo-tools h1 { margin-right: auto; }
+.timeline-bubble { border: none; }
+@media (max-width: 760px) {
+  .photo-tools h1 { flex-basis: 100%; }
+  .photo-tools .q-field { flex: 1 1 145px; }
+  .photo-tools .q-btn { flex: 1 1 auto; }
+}
+
 .timeline {
   position: relative;
   padding-left: 8px;

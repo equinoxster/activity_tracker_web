@@ -6,13 +6,11 @@
 
 import type { BodyGirth, GirthKind, BloodPressure, BodyWeight, HiitWorkout, Move, RunWorkout, Workout } from './types'
 
-const WEEK_MS = 7 * 24 * 3600 * 1000
-
 export function weekStart(ms: number): number {
   const d = new Date(ms)
   d.setHours(0, 0, 0, 0)
   const day = (d.getDay() + 6) % 7 // Monday = 0
-  return d.getTime() - day * 24 * 3600 * 1000
+  return d.setDate(d.getDate() - day)
 }
 
 export function weekLabel(ms: number): string {
@@ -21,7 +19,12 @@ export function weekLabel(ms: number): string {
 
 export function weeksBetween(fromMs: number, toMs: number): number[] {
   const weeks: number[] = []
-  for (let w = weekStart(fromMs); w <= toMs; w += WEEK_MS) weeks.push(w)
+  // Local Mondays can be 167 or 169 hours apart around daylight saving changes.
+  const monday = new Date(weekStart(fromMs))
+  while (monday.getTime() <= toMs) {
+    weeks.push(monday.getTime())
+    monday.setDate(monday.getDate() + 7)
+  }
   return weeks
 }
 

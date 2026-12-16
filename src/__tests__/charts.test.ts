@@ -25,6 +25,13 @@ describe('run chart helpers', () => {
     expect(values[0]).toBeCloseTo(8.3, 5)
   })
 
+  it('keeps sessions in their local week across the autumn clock change', () => {
+    const start = new Date(2026, 8, 14).getTime()
+    const end = new Date(2026, 11, 16, 12).getTime()
+    const { values } = weeklyRunDistance([run(end, 5700)], start, end)
+    expect(values.at(-1)).toBe(5.7)
+  })
+
   it('returns empty series without runs', () => {
     expect(weeklyRunDistance([], null, Date.now())).toEqual({ labels: [], values: [] })
   })

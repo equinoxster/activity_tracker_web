@@ -16,8 +16,8 @@
                 :options="[{ label: 'kg', value: 'kg' }, { label: 'lb', value: 'lb' }]"
               />
             </div>
-            <div
-              class="row items-center q-mb-sm cursor-pointer"
+            <button type="button" class="measurement-toggle row items-center q-mb-sm cursor-pointer"
+              :aria-expanded="weightEditorOpen"
               @click="weightEditorOpen = !weightEditorOpen"
             >
               <div>
@@ -28,7 +28,7 @@
               </div>
               <q-space />
               <q-icon name="edit" color="grey" size="18px" />
-            </div>
+            </button>
             <div v-if="weightEditorOpen" class="row q-gutter-sm items-center q-mb-sm">
               <q-input v-model="weightInput" dense outlined :label="`Weight (${unit})`" style="width: 130px"
                 @keyup.enter="addWeight" />
@@ -65,8 +65,8 @@
                 :options="[{ label: 'cm', value: 'cm' }, { label: 'ft/in', value: 'ftin' }]"
               />
             </div>
-            <div
-              class="row items-center q-mb-sm cursor-pointer"
+            <button type="button" class="measurement-toggle row items-center q-mb-sm cursor-pointer"
+              :aria-expanded="heightEditorOpen"
               @click="heightEditorOpen = !heightEditorOpen"
             >
               <div class="text-subtitle1">
@@ -74,7 +74,7 @@
               </div>
               <q-space />
               <q-icon name="edit" color="grey" size="18px" />
-            </div>
+            </button>
             <div v-if="heightEditorOpen" class="row q-gutter-sm items-center q-mb-sm">
               <template v-if="useCm">
                 <q-input v-model="heightCmInput" dense outlined label="Height (cm)" style="width: 130px"
@@ -227,9 +227,9 @@ const dataset = useDatasetStore()
 const $q = useQuasar()
 
 // Validated categorical slots (dataviz palette, light mode).
-const AQUA = '#1baf7a'
+const AQUA = '#138876'
 const RED = '#d64545'
-const BLUE = '#2a78d6'
+const BLUE = '#5842da'
 const YELLOW = '#eda100'
 
 const axisStyle = {

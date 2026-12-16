@@ -6,7 +6,15 @@
       <q-btn color="primary" icon="add" label="New move" @click="openEditor()" />
     </div>
 
+    <q-input v-model="query" outlined dense clearable class="q-mb-md" placeholder="Search moves or muscle groups"
+      aria-label="Search moves" debounce="150">
+      <template #prepend><q-icon name="search" /></template>
+    </q-input>
     <q-table
+      :filter="query || ''"
+      :grid="$q.screen.lt.md"
+      no-data-label="No moves yet. Add a move to start building workouts."
+      no-results-label="No matching moves. Try a different name or group."
       :rows="dataset.data.moves"
       :columns="columns"
       row-key="name"
@@ -15,6 +23,22 @@
       bordered
       :pagination="{ rowsPerPage: 25, sortBy: 'name' }"
     >
+      <template #item="{ row }">
+        <div class="col-12 col-sm-6 q-pa-xs">
+          <q-card flat bordered>
+            <q-card-section>
+              <div class="text-subtitle2">{{ row.name }}</div>
+              <div class="text-caption q-my-sm">{{ row.movement_height }} · {{ row.movement_group }} · {{ row.laterality }} · {{ row.tracking_mode }}</div>
+              <div class="row items-center">
+                <q-badge :color="row.is_enabled ? 'green' : 'grey'">{{ row.is_enabled ? 'Enabled' : 'Disabled' }}</q-badge>
+                <q-space />
+                <q-btn round flat icon="edit" :aria-label="'Edit ' + row.name" @click="openEditor(row)" />
+                <q-btn round flat icon="delete_outline" color="negative" :aria-label="'Delete ' + row.name" @click="confirmDelete(row)" />
+              </div>
+            </q-card-section>
+          </q-card>
+        </div>
+      </template>
       <template #body-cell-is_enabled="props">
         <q-td :props="props">
           <q-badge :color="props.row.is_enabled ? 'green' : 'grey'">
@@ -24,8 +48,8 @@
       </template>
       <template #body-cell-actions="props">
         <q-td :props="props" auto-width>
-          <q-btn flat dense icon="edit" @click="openEditor(props.row)" />
-          <q-btn flat dense icon="delete" color="negative" @click="confirmDelete(props.row)" />
+          <q-btn flat dense icon="edit" aria-label="Edit move" @click="openEditor(props.row)" />
+          <q-btn flat dense icon="delete_outline" aria-label="Delete move" color="negative" @click="confirmDelete(props.row)" />
         </q-td>
       </template>
     </q-table>
@@ -44,7 +68,7 @@
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancel" v-close-popup />
-          <q-btn color="primary" label="Save" :disable="!form.name.trim()" @click="save" v-close-popup />
+          <q-btn color="primary" label="Save" :disable="!form.name.trim()" @click="save" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -60,6 +84,7 @@ import type { Move, Unstamped } from '../types'
 
 type MoveForm = Unstamped<Move>
 
+const query = ref('')
 const dataset = useDatasetStore()
 const $q = useQuasar()
 
@@ -105,6 +130,7 @@ function save() {
     return
   }
   dataset.upsertMove({ ...form.value, name: trimmed, uuid: editing.value?.uuid })
+  editorOpen.value = false
 }
 
 function confirmDelete(move: Move) {

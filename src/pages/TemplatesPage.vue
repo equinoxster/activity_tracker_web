@@ -1,24 +1,30 @@
 <template>
   <q-page padding>
+    <h1 class="q-mb-md">Templates</h1>
     <q-tabs v-model="tab" dense align="left" class="q-mb-md">
-      <q-tab name="workout" label="Workout" />
+      <q-tab name="workout" label="Strength" />
       <q-tab name="hiit" label="HIIT" />
       <q-tab name="regime" label="Regime" />
     </q-tabs>
 
     <!-- Workout templates -->
     <div v-if="tab === 'workout'">
-      <q-btn color="primary" icon="add" label="New template" class="q-mb-sm" @click="openWorkoutEditor()" />
-      <q-list bordered separator>
+      <q-btn color="primary" icon="add" label="New template" class="q-mb-md" @click="openWorkoutEditor()" />
+      <div v-if="!dataset.data.workout_templates.length" class="empty">
+        <q-icon name="fitness_center" size="36px" />
+        <p class="q-mt-md">Create a strength template to reuse moves, weights and sets.</p>
+      </div>
+      <q-list v-else bordered separator>
         <q-item v-for="t in dataset.data.workout_templates" :key="t.name">
+          <q-item-section avatar><q-icon color="primary" name="fitness_center" /></q-item-section>
           <q-item-section>
             <q-item-label>{{ t.name }}</q-item-label>
             <q-item-label caption>{{ t.entries.length }} sets</q-item-label>
           </q-item-section>
           <q-item-section side>
             <div>
-              <q-btn flat dense icon="edit" @click="openWorkoutEditor(t)" />
-              <q-btn flat dense icon="delete" color="negative" @click="del('workout', t.name)" />
+              <q-btn flat dense icon="edit" :aria-label="'Edit ' + t.name" @click="openWorkoutEditor(t)" />
+              <q-btn flat dense icon="delete_outline" :aria-label="'Delete ' + t.name" color="negative" @click="del('workout', t.name)" />
             </div>
           </q-item-section>
         </q-item>
@@ -27,9 +33,14 @@
 
     <!-- HIIT templates -->
     <div v-if="tab === 'hiit'">
-      <q-btn color="primary" icon="add" label="New HIIT template" class="q-mb-sm" @click="openHiitEditor()" />
-      <q-list bordered separator>
+      <q-btn color="primary" icon="add" label="New HIIT template" class="q-mb-md" @click="openHiitEditor()" />
+      <div v-if="!dataset.data.hiit_templates.length" class="empty">
+        <q-icon name="timer" size="36px" />
+        <p class="q-mt-md">Create a HIIT template to plan work and rest intervals.</p>
+      </div>
+      <q-list v-else bordered separator>
         <q-item v-for="t in dataset.data.hiit_templates" :key="t.name">
+          <q-item-section avatar><q-icon color="primary" name="timer" /></q-item-section>
           <q-item-section>
             <q-item-label>{{ t.name }}</q-item-label>
             <q-item-label caption>
@@ -38,8 +49,8 @@
           </q-item-section>
           <q-item-section side>
             <div>
-              <q-btn flat dense icon="edit" @click="openHiitEditor(t)" />
-              <q-btn flat dense icon="delete" color="negative" @click="del('hiit', t.name)" />
+              <q-btn flat dense icon="edit" :aria-label="'Edit ' + t.name" @click="openHiitEditor(t)" />
+              <q-btn flat dense icon="delete_outline" :aria-label="'Delete ' + t.name" color="negative" @click="del('hiit', t.name)" />
             </div>
           </q-item-section>
         </q-item>
@@ -48,17 +59,22 @@
 
     <!-- Regime templates -->
     <div v-if="tab === 'regime'">
-      <q-btn color="primary" icon="add" label="New regime" class="q-mb-sm" @click="openRegimeEditor()" />
-      <q-list bordered separator>
+      <q-btn color="primary" icon="add" label="New regime" class="q-mb-md" @click="openRegimeEditor()" />
+      <div v-if="!dataset.data.regime_templates.length" class="empty">
+        <q-icon name="event_repeat" size="36px" />
+        <p class="q-mt-md">Combine strength and HIIT templates into a repeating schedule.</p>
+      </div>
+      <q-list v-else bordered separator>
         <q-item v-for="t in dataset.data.regime_templates" :key="t.name">
+          <q-item-section avatar><q-icon color="primary" name="event_repeat" /></q-item-section>
           <q-item-section>
             <q-item-label>{{ t.name }}</q-item-label>
             <q-item-label caption>{{ t.total_loops }} loops · {{ t.slots.length }} slots</q-item-label>
           </q-item-section>
           <q-item-section side>
             <div>
-              <q-btn flat dense icon="edit" @click="openRegimeEditor(t)" />
-              <q-btn flat dense icon="delete" color="negative" @click="del('regime', t.name)" />
+              <q-btn flat dense icon="edit" :aria-label="'Edit ' + t.name" @click="openRegimeEditor(t)" />
+              <q-btn flat dense icon="delete_outline" :aria-label="'Delete ' + t.name" color="negative" @click="del('regime', t.name)" />
             </div>
           </q-item-section>
         </q-item>
@@ -71,19 +87,19 @@
         <q-card-section class="text-h6">Workout template</q-card-section>
         <q-card-section class="q-gutter-sm">
           <q-input v-model="workoutEditor.name" label="Name" outlined dense />
-          <div v-for="(e, i) in workoutEditor.entries" :key="i" class="row q-gutter-xs items-center">
+          <div v-for="(e, i) in workoutEditor.entries" :key="i" class="draft-row row q-gutter-xs items-center">
             <q-select v-model="e.move_name" :options="moveNames" label="Move" outlined dense class="col" use-input @filter="filterMoves" />
             <q-input v-model.number="e.set_no" type="number" label="Set" outlined dense style="width: 64px" />
             <q-input v-model.number="e.reps" type="number" label="Reps" outlined dense style="width: 72px" />
             <q-input v-model.number="e.weight" type="number" step="0.5" label="Kg" outlined dense style="width: 80px" />
             <q-input v-model.number="e.duration_seconds" type="number" label="Sec" outlined dense style="width: 72px" />
-            <q-btn flat dense icon="close" @click="workoutEditor.entries.splice(i, 1)" />
+            <q-btn flat dense icon="close" aria-label="Remove row" @click="workoutEditor.entries.splice(i, 1)" />
           </div>
           <q-btn flat icon="add" label="Add set" @click="addWorkoutEntry" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancel" v-close-popup />
-          <q-btn color="primary" label="Save" :disable="!workoutEditor.name.trim() || !workoutEditor.entries.length" @click="saveWorkoutTemplate" v-close-popup />
+          <q-btn color="primary" label="Save" :disable="!workoutEditor.name.trim() || !workoutEditor.entries.length || workoutEditor.entries.some(e => !e.move_name)" @click="saveWorkoutTemplate" v-close-popup />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -98,17 +114,17 @@
             <q-input v-model.number="hiitEditor.warmup_seconds" type="number" label="Warmup (s)" outlined dense class="col" />
             <q-input v-model.number="hiitEditor.cooldown_seconds" type="number" label="Cooldown (s)" outlined dense class="col" />
           </div>
-          <div v-for="(r, i) in hiitEditor.rounds" :key="i" class="row q-gutter-xs items-center">
+          <div v-for="(r, i) in hiitEditor.rounds" :key="i" class="draft-row row q-gutter-xs items-center">
             <q-select v-model="r.move_name" :options="moveNames" label="Move" outlined dense class="col" use-input @filter="filterMoves" />
             <q-input v-model.number="r.activity_seconds" type="number" label="Work (s)" outlined dense style="width: 90px" />
             <q-input v-model.number="r.rest_seconds" type="number" label="Rest (s)" outlined dense style="width: 90px" />
-            <q-btn flat dense icon="close" @click="hiitEditor.rounds.splice(i, 1)" />
+            <q-btn flat dense icon="close" aria-label="Remove row" @click="hiitEditor.rounds.splice(i, 1)" />
           </div>
           <q-btn flat icon="add" label="Add round" @click="hiitEditor.rounds.push({ round_index: hiitEditor.rounds.length + 1, move_name: null, activity_seconds: 30, rest_seconds: 15 })" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancel" v-close-popup />
-          <q-btn color="primary" label="Save" :disable="!hiitEditor.name.trim() || !hiitEditor.rounds.length" @click="saveHiitTemplate" v-close-popup />
+          <q-btn color="primary" label="Save" :disable="!hiitEditor.name.trim() || !hiitEditor.rounds.length || hiitEditor.rounds.some(r => !r.move_name)" @click="saveHiitTemplate" v-close-popup />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -123,8 +139,8 @@
             <q-input v-model.number="regimeEditor.total_loops" type="number" label="Loops" outlined dense class="col" />
             <q-input v-model.number="regimeEditor.loop_gap_days" type="number" label="Loop gap (days)" outlined dense class="col" />
           </div>
-          <div v-for="(slot, i) in regimeEditor.slots" :key="i" class="row q-gutter-xs items-center">
-            <q-select v-model="slot.kind" :options="['STRENGTH', 'HIIT']" label="Kind" outlined dense style="width: 130px" />
+          <div v-for="(slot, i) in regimeEditor.slots" :key="i" class="draft-row row q-gutter-xs items-center">
+            <q-select v-model="slot.kind" @update:model-value="slot.template_name = null" :options="['STRENGTH', 'HIIT']" label="Kind" outlined dense style="width: 130px" />
             <q-select
               v-model="slot.template_name"
               :options="slot.kind === 'HIIT' ? hiitTemplateNames : workoutTemplateNames"
@@ -132,7 +148,7 @@
               outlined dense class="col"
             />
             <q-input v-model.number="slot.gap_days" type="number" label="Gap (d)" outlined dense style="width: 80px" />
-            <q-btn flat dense icon="close" @click="regimeEditor.slots.splice(i, 1)" />
+            <q-btn flat dense icon="close" aria-label="Remove row" @click="regimeEditor.slots.splice(i, 1)" />
           </div>
           <q-btn flat icon="add" label="Add slot" @click="regimeEditor.slots.push({ slot_index: regimeEditor.slots.length, kind: 'STRENGTH', template_name: null, gap_days: 1 })" />
         </q-card-section>
@@ -229,7 +245,6 @@ function saveWorkoutTemplate() {
     }
     return { ...entry, move_idx: idx, move_uuid: uuidOfMove(entry.move_name) }
   })
-  // Drafts may still carry a null move_name; saved unchanged (pre-existing behavior).
   dataset.upsertWorkoutTemplate(
     { name: e.name.trim(), created_at: e.created_at, entries } as Unstamped<WorkoutTemplate>,
   )
@@ -252,7 +267,6 @@ function openHiitEditor(t?: HiitTemplate) {
 function saveHiitTemplate() {
   const e = hiitEditor.value
   const rounds = e.rounds.map((r, i) => ({ ...r, round_index: i + 1, move_uuid: uuidOfMove(r.move_name) }))
-  // Drafts may still carry a null move_name; saved unchanged (pre-existing behavior).
   dataset.upsertHiitTemplate({
     name: e.name.trim(),
     warmup_seconds: e.warmup_seconds || 0,
@@ -289,3 +303,12 @@ function saveRegimeTemplate() {
   } as Unstamped<RegimeTemplate>)
 }
 </script>
+
+<style scoped>
+@media (max-width: 620px) {
+  .draft-row { padding: 10px 0; border-top: 1px solid var(--line); }
+  .draft-row .q-select.col { flex: 1 1 100%; }
+  .draft-row .q-input { flex: 1 1 46%; }
+  .q-item__section--avatar { min-width: 32px; padding-right: 6px; }
+}
+</style>
