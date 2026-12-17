@@ -1,40 +1,50 @@
-# Training Calculator — Web App
+# Training Calculator for the web
 
-Quasar (Vue 3 + Vite) companion to the Training Calculator Android app.
-Logs in against the backup server (contract v3), mirrors the app's data
-(history, moves, templates), adds a statistics dashboard, and hosts the
-admin panel for user management.
+Review workouts from the [Android app](https://github.com/equinoxster/acticity_tracker_android) in a browser. The dashboard connects to your [Training Calculator server](https://github.com/equinoxster/activity_tracker_backend) using the same account as your phone.
 
-The webapp is a **sync client**: it holds the full sync document in a Pinia
-store, stamps `updated_at` on every edit, records tombstones for deletions,
-and pushes the whole document to `POST /api/sync` (debounced ~2 s; the header
-chip shows Pending/Syncing/Synced and forces a push on click). Web and phone
-edits converge by the server's last-write-wins merge.
+- Browse workout history, inspect routes, and compare weekly training totals.
+- Manage exercises and templates, record measurements, and browse progress photos.
+- Review personal records and heart-rate data when available.
+- With an admin account, manage users and review login attempts.
 
-## Development
+## Run locally
+
+Use Node.js 22 with npm. First follow the server's [Docker Compose setup](https://github.com/equinoxster/activity_tracker_backend#deploying-with-docker-compose). You can skip the optional web build during server setup.
 
 ```bash
-npm install
-npm run dev          # http://localhost:9000, /api proxied to https://localhost:8443
+git clone https://github.com/equinoxster/activity_tracker_web.git
+cd activity_tracker_web
+npm ci
+npm run dev
 ```
 
-Run the backend first (see `../training-calculator-backup/RUNBOOK.md`).
-The dev proxy accepts the mkcert certificate (`secure: false`).
+Open [localhost:9000](http://localhost:9000) and sign in with a server account. The development server forwards `/api` requests to `https://localhost:8443`. If login fails, check the server with `curl https://localhost:8443/api/health` from a machine that trusts its certificate.
 
-## Tests
+If you started the Go server directly with its default HTTP settings, change the proxy target in [vite.config.js](vite.config.js) to `http://localhost:8080` for local development.
+
+## How edits sync
+
+The Vue 3 and Quasar interface keeps your dataset in a Pinia store. After two seconds without further edits, the store sends the dataset to `POST /api/sync` and reloads the merged result. Each record carries an update time, and deletion markers let other devices remove deleted records. Keep device clocks accurate and wait for **Synced** before closing the page.
+
+See the [dataset store](src/stores/dataset.ts) and the [server's sync contract](https://github.com/equinoxster/activity_tracker_backend/blob/main/docs/sync-contract.md) for implementation details.
+
+## Check and build
 
 ```bash
-npm test             # Vitest: dataset store LWW stamping, tombstones, debounce
-```
-
-## Production build & deploy
-
-```bash
+npm run typecheck
+npm test
 npm run build
-rm -rf ../training-calculator-backup/webapp-dist/*
-cp -r dist/* ../training-calculator-backup/webapp-dist/
 ```
 
-The Go server serves the build at `https://<host>:8443/` with SPA fallback.
-Browsers must trust the mkcert CA (`$(mkcert -CAROOT)/rootCA.pem`) — or a
-real certificate when deployed on the internet (see the backend runbook).
+Vite writes the production site to `dist/`. To serve it alongside the API, copy the contents into the backend's `webapp-dist/` directory. With both repositories cloned side by side under their GitHub names, run the following from the web repository.
+
+```bash
+mkdir -p ../activity_tracker_backend/webapp-dist
+cp -R dist/. ../activity_tracker_backend/webapp-dist/
+```
+
+The default Compose setup mounts this directory into the Go server. Open `https://<server-host>:8443/` in a browser that trusts the server certificate. Production requests use the same origin as the page.
+
+## License
+
+[MIT](LICENSE)
