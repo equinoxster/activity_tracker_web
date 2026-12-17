@@ -32,6 +32,7 @@
               <div class="row items-center">
                 <q-badge :color="row.is_enabled ? 'green' : 'grey'">{{ row.is_enabled ? 'Enabled' : 'Disabled' }}</q-badge>
                 <q-space />
+                <q-btn v-if="videoId(row)" flat icon="play_circle" label="Video" @click="showVideo(row)" />
                 <q-btn round flat icon="edit" :aria-label="'Edit ' + row.name" @click="openEditor(row)" />
                 <q-btn round flat icon="delete_outline" color="negative" :aria-label="'Delete ' + row.name" @click="confirmDelete(row)" />
               </div>
@@ -48,12 +49,26 @@
       </template>
       <template #body-cell-actions="props">
         <q-td :props="props" auto-width>
+          <q-btn v-if="videoId(props.row)" flat dense icon="play_circle" label="Video"
+            :aria-label="'Show video for ' + props.row.name" @click="showVideo(props.row)" />
           <q-btn flat dense icon="edit" aria-label="Edit move" @click="openEditor(props.row)" />
           <q-btn flat dense icon="delete_outline" aria-label="Delete move" color="negative" @click="confirmDelete(props.row)" />
         </q-td>
       </template>
     </q-table>
 
+    <q-dialog v-model="playerOpen" @hide="player = null">
+      <q-card v-if="player" style="width: 680px; max-width: 95vw">
+        <q-card-section class="text-h6">{{ player.name }}</q-card-section>
+        <iframe :src="'https://www.youtube-nocookie.com/embed/' + player.id" :title="player.name"
+          style="display: block; width: 100%; aspect-ratio: 16/9; min-height: 200px; border: 0"
+          referrerpolicy="strict-origin-when-cross-origin" allowfullscreen />
+        <q-card-actions align="right">
+          <q-btn flat label="Open in YouTube" :href="watchUrl(player.id)" target="_blank" rel="noopener" />
+          <q-btn flat color="primary" label="Close" v-close-popup />
+        </q-card-actions>
+      </q-card>
+    </q-dialog>
     <q-dialog v-model="editorOpen">
       <q-card style="width: 420px">
         <q-card-section class="text-h6">{{ editing ? 'Edit move' : 'New move' }}</q-card-section>
@@ -64,11 +79,13 @@
           <q-select v-model="form.laterality" :options="['BILATERAL', 'UNILATERAL']" label="Laterality" outlined dense />
           <q-select v-model="form.tracking_mode" :options="['WEIGHT', 'TIME']" label="Tracking" outlined dense />
           <q-input v-model="form.weight_note" label="Weight note" outlined dense />
+          <q-input v-model="form.youtube_url" label="YouTube link (optional)" outlined dense
+            :error="invalidVideo" error-message="Enter a valid HTTPS YouTube video link." />
           <q-toggle v-model="form.is_enabled" label="Enabled" />
         </q-card-section>
         <q-card-actions align="right">
           <q-btn flat label="Cancel" v-close-popup />
-          <q-btn color="primary" label="Save" :disable="!form.name.trim()" @click="save" />
+          <q-btn color="primary" label="Save" :disable="!form.name.trim() || invalidVideo" @click="save" />
         </q-card-actions>
       </q-card>
     </q-dialog>
@@ -76,7 +93,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { videoId, youtubeId, watchUrl } from '../moveVideo'
+import { computed, ref } from 'vue'
 import { useQuasar } from 'quasar'
 import type { QTableColumn } from 'quasar'
 import { useDatasetStore } from '../stores/dataset'
@@ -102,6 +120,18 @@ const editorOpen = ref(false)
 const editing = ref<Move | null>(null)
 const form = ref<MoveForm>(blankForm())
 
+const invalidVideo = computed(() => !!form.value.youtube_url?.trim() && !youtubeId(form.value.youtube_url))
+const playerOpen = ref(false)
+const player = ref<{ name: string; id: string } | null>(null)
+
+function showVideo(move: Move) {
+  const id = videoId(move)
+  if (id) {
+    player.value = { name: move.name, id }
+    playerOpen.value = true
+  }
+}
+
 function blankForm(): MoveForm {
   return {
     name: '',
@@ -117,6 +147,8 @@ function blankForm(): MoveForm {
 function openEditor(move?: Move) {
   editing.value = move || null
   form.value = move ? { ...move } : blankForm()
+  const id = move && videoId(move)
+  if (id) form.value.youtube_url = watchUrl(id)
   editorOpen.value = true
 }
 
@@ -129,7 +161,9 @@ function save() {
     $q.notify({ type: 'negative', message: `A move named "${clash.name}" already exists.` })
     return
   }
-  dataset.upsertMove({ ...form.value, name: trimmed, uuid: editing.value?.uuid })
+  const id = youtubeId(form.value.youtube_url)
+  const youtube_url = id ? watchUrl(id) : editing.value ? '' : undefined
+  dataset.upsertMove({ ...form.value, name: trimmed, youtube_url, uuid: editing.value?.uuid })
   editorOpen.value = false
 }
 

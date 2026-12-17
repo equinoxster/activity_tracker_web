@@ -8,6 +8,7 @@ export interface Move {
   movement_height: string
   movement_group: string
   weight_note: string
+  youtube_url?: string
   is_enabled: boolean
   laterality: string
   tracking_mode: string
