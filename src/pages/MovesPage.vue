@@ -27,7 +27,7 @@
         <div class="col-12 col-sm-6 q-pa-xs">
           <q-card flat bordered>
             <q-card-section>
-              <div class="text-subtitle2">{{ row.name }}</div>
+              <div class="text-subtitle2 move-name">{{ row.name }}</div>
               <div class="text-caption q-my-sm">{{ row.movement_height }} · {{ row.movement_group }} · {{ row.laterality }} · {{ row.tracking_mode }}</div>
               <div class="row items-center">
                 <q-badge :color="row.is_enabled ? 'green' : 'grey'">{{ row.is_enabled ? 'Enabled' : 'Disabled' }}</q-badge>
@@ -49,10 +49,12 @@
       </template>
       <template #body-cell-actions="props">
         <q-td :props="props" auto-width>
-          <q-btn v-if="videoId(props.row)" flat dense icon="play_circle" label="Video"
-            :aria-label="'Show video for ' + props.row.name" @click="showVideo(props.row)" />
-          <q-btn flat dense icon="edit" aria-label="Edit move" @click="openEditor(props.row)" />
-          <q-btn flat dense icon="delete_outline" aria-label="Delete move" color="negative" @click="confirmDelete(props.row)" />
+          <div class="row no-wrap items-center justify-end move-actions">
+            <q-btn v-if="videoId(props.row)" flat dense icon="play_circle" label="Video"
+              :aria-label="'Show video for ' + props.row.name" @click="showVideo(props.row)" />
+            <q-btn flat dense icon="edit" aria-label="Edit move" @click="openEditor(props.row)" />
+            <q-btn flat dense icon="delete_outline" aria-label="Delete move" color="negative" @click="confirmDelete(props.row)" />
+          </div>
         </q-td>
       </template>
     </q-table>
@@ -107,7 +109,7 @@ const dataset = useDatasetStore()
 const $q = useQuasar()
 
 const columns: QTableColumn[] = [
-  { name: 'name', label: 'Name', field: 'name', align: 'left', sortable: true },
+  { name: 'name', label: 'Name', field: 'name', align: 'left', sortable: true, classes: 'move-name' },
   { name: 'movement_height', label: 'Height', field: 'movement_height', align: 'left' },
   { name: 'movement_group', label: 'Group', field: 'movement_group', align: 'left' },
   { name: 'laterality', label: 'Laterality', field: 'laterality', align: 'left' },
@@ -175,3 +177,16 @@ function confirmDelete(move: Move) {
   }).onOk(() => dataset.deleteMove(move.name))
 }
 </script>
+
+<style scoped>
+.move-actions {
+  width: max-content;
+  margin-left: auto;
+  gap: 4px;
+}
+
+:deep(.move-name) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+</style>
